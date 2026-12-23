@@ -1,0 +1,17 @@
+@import './tokens.css';
+@import 'tailwindcss';
+@import './tailwind.css';
+@import './components.css';
+@import './dashboard.css';
+@import './themes.css';
+
+@layer base {
+  html {
+    scrollbar-color: var(--pds-scrollbar) transparent;
+  }
+  body {
+    background: var(--pds-background);
+    color: var(--pds-foreground);
+    font: var(--pds-type-body);
+  }
+}

@@ -1,0 +1,376 @@
+/*
+ * The parts of the design system (@paul/ui) that POBdeck uses, with the same names and values.
+ * Anything of our own is in dashboard.css, under a deck- name.
+ */
+@layer components {
+  .pds-button,
+  .pds-input {
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: var(--pds-radius-control);
+    padding: 0 var(--pds-space-3);
+    min-height: var(--pds-control-md);
+    transition:
+      background-color var(--pds-motion-fast),
+      border-color var(--pds-motion-fast);
+  }
+  :is(.pds-button, .pds-input):focus-visible {
+    outline: 2px solid var(--pds-ring);
+    outline-offset: 2px;
+  }
+  .pds-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--pds-space-2);
+    font: var(--pds-type-label);
+    cursor: pointer;
+    background: transparent;
+    color: var(--pds-foreground);
+  }
+  .pds-button-sm {
+    min-height: var(--pds-control-sm);
+    padding-inline: var(--pds-space-2);
+  }
+  .pds-button > svg {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+  }
+  .pds-icon-button {
+    padding: 0;
+    width: var(--pds-control-md);
+    flex: none;
+  }
+  .pds-icon-button.pds-button-sm {
+    width: var(--pds-control-sm);
+  }
+  .pds-button-destructive {
+    background: var(--pds-danger);
+    color: var(--pds-danger-foreground);
+    --pds-button-hover: color-mix(in srgb, var(--pds-danger), var(--pds-foreground) 10%);
+    --pds-button-active: color-mix(in srgb, var(--pds-danger), var(--pds-foreground) 18%);
+  }
+  .pds-button-primary {
+    background: var(--pds-primary);
+    color: var(--pds-primary-foreground);
+    --pds-button-hover: var(--pds-primary-hover);
+    --pds-button-active: var(--pds-primary-active);
+  }
+  .pds-button-outline {
+    background: var(--pds-surface);
+    border-color: var(--pds-input-border);
+  }
+  .pds-button:is(:enabled, a):hover {
+    background: var(--pds-button-hover, var(--pds-hover));
+  }
+  .pds-button:is(:enabled, a):active {
+    background: var(--pds-button-active, var(--pds-active));
+  }
+  .pds-input {
+    width: 100%;
+    min-width: 0;
+    background: var(--pds-surface);
+    color: var(--pds-foreground);
+    border-color: var(--pds-input-border);
+    font: var(--pds-type-body);
+  }
+  .pds-input::placeholder {
+    color: var(--pds-muted-foreground);
+    opacity: 1;
+  }
+  .pds-input[aria-invalid='true'] {
+    border-color: var(--pds-danger);
+  }
+  :is(.pds-button, .pds-input):disabled {
+    background: var(--pds-disabled);
+    color: var(--pds-disabled-foreground);
+    border-color: var(--pds-border);
+    cursor: not-allowed;
+  }
+  .pds-textarea {
+    display: block;
+    resize: vertical;
+    padding-block: var(--pds-space-2);
+    border-radius: var(--pds-radius-card);
+  }
+  .pds-label {
+    font: var(--pds-type-label);
+    color: var(--pds-foreground);
+  }
+  .pds-hint {
+    font: var(--pds-type-secondary);
+    color: var(--pds-muted-foreground);
+  }
+  .pds-card {
+    padding: var(--pds-space-4);
+    background: var(--pds-surface);
+    border: 1px solid var(--pds-border);
+    border-radius: var(--pds-radius-card);
+    box-shadow: var(--pds-shadow-subtle);
+  }
+  .pds-card-lg {
+    padding: var(--pds-space-4);
+  }
+  @media (min-width: 48rem) {
+    .pds-card-lg {
+      padding: var(--pds-space-6);
+    }
+  }
+  .pds-card-title {
+    font: var(--pds-type-card);
+  }
+  .pds-dialog-title {
+    font: var(--pds-type-section);
+  }
+  .pds-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--pds-space-1);
+    padding: var(--pds-space-1) var(--pds-space-2);
+    border-radius: var(--pds-radius-pill);
+    font: var(--pds-type-caption);
+    font-weight: 600;
+  }
+  .pds-tone-neutral {
+    background: var(--pds-muted);
+    color: var(--pds-muted-foreground);
+  }
+  .pds-tone-success {
+    background: var(--pds-success-subtle);
+    color: var(--pds-success);
+  }
+  .pds-tone-warning {
+    background: var(--pds-warning-subtle);
+    color: var(--pds-warning);
+  }
+  .pds-tone-info {
+    background: var(--pds-info-subtle);
+    color: var(--pds-info);
+  }
+  .pds-tone-destructive {
+    background: var(--pds-danger-subtle);
+    color: var(--pds-danger);
+  }
+  .pds-tone-teal {
+    background: var(--pds-category-teal-subtle);
+    color: var(--pds-category-teal);
+  }
+  .pds-tone-violet {
+    background: var(--pds-category-violet-subtle);
+    color: var(--pds-category-violet);
+  }
+  .pds-tone-pink {
+    background: var(--pds-category-pink-subtle);
+    color: var(--pds-category-pink);
+  }
+  .pds-alert {
+    padding: var(--pds-space-3) var(--pds-space-4);
+    border: 1px solid currentColor;
+    border-radius: var(--pds-radius-card);
+    font: var(--pds-type-body);
+  }
+  .pds-empty-state {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+    gap: var(--pds-space-2);
+    padding: var(--pds-space-6);
+    color: var(--pds-foreground);
+    overflow-wrap: anywhere;
+  }
+}
+
+@layer components {
+  .pds-scroll-area {
+    overflow: auto;
+  }
+  :is(.pds-scroll-area, .pds-textarea) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--pds-scrollbar) transparent;
+  }
+  :is(.pds-scroll-area, .pds-textarea):is(:hover, :focus-within) {
+    scrollbar-color: var(--pds-scrollbar-hover) transparent;
+  }
+  .pds-scroll-area:focus-visible {
+    outline: 2px solid var(--pds-ring);
+    outline-offset: 2px;
+  }
+
+  .pds-icon-tile {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--pds-control-sm);
+    height: var(--pds-control-sm);
+    border-radius: var(--pds-radius-tile);
+  }
+  :is(.pds-icon-tile, .pds-badge, .pds-banner-icon) > svg {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+  }
+  .pds-card-heading {
+    display: flex;
+    align-items: center;
+    gap: var(--pds-space-3);
+  }
+  .pds-card-heading > .pds-card-title {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .pds-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--pds-space-4);
+    padding: var(--pds-space-4);
+    background: var(--pds-secondary);
+    border-radius: var(--pds-radius-card);
+    font: var(--pds-type-body);
+    color: var(--pds-secondary-foreground);
+  }
+  .pds-banner-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--pds-control-md);
+    height: var(--pds-control-md);
+    background: var(--pds-secondary-foreground);
+    border-radius: var(--pds-radius-pill);
+    color: var(--pds-secondary);
+  }
+  .pds-banner-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .pds-banner-text > * {
+    margin: 0;
+  }
+  .pds-banner-title {
+    font: var(--pds-type-card);
+  }
+  .pds-banner-action {
+    --pds-button-hover: var(--pds-secondary-foreground);
+    --pds-button-active: var(--pds-secondary-foreground);
+    background: var(--pds-secondary-foreground);
+    color: var(--pds-secondary);
+    text-decoration: none;
+  }
+  .pds-banner-action:hover {
+    text-decoration: underline;
+  }
+  .pds-banner-action:focus-visible {
+    outline-color: var(--pds-secondary-foreground);
+  }
+
+  .pds-filter-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--pds-space-2);
+  }
+  .pds-filter {
+    background: var(--pds-surface);
+    border-color: var(--pds-input-border);
+  }
+  .pds-filter:is([aria-pressed='true'], [aria-current]) {
+    --pds-button-hover: var(--pds-selected);
+    background: var(--pds-selected);
+    border-color: currentColor;
+    color: var(--pds-primary);
+  }
+  .pds-filter-count {
+    font: var(--pds-type-caption);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pds-agenda,
+  .pds-agenda-events {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .pds-agenda {
+    font: var(--pds-type-body);
+    color: var(--pds-foreground);
+  }
+  .pds-agenda-day {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: var(--pds-space-4);
+  }
+  .pds-agenda-day + .pds-agenda-day {
+    margin-top: var(--pds-space-4);
+    padding-top: var(--pds-space-4);
+    border-top: 1px solid var(--pds-border);
+  }
+  .pds-date-tile {
+    display: grid;
+    justify-items: center;
+    min-width: 3.25rem;
+    padding: var(--pds-space-2);
+    background: var(--pds-selected);
+    border-radius: var(--pds-radius-tile);
+    font: var(--pds-type-caption);
+    color: var(--pds-foreground);
+  }
+  .pds-date-tile[data-today] {
+    background: var(--pds-primary);
+    color: var(--pds-primary-foreground);
+  }
+  .pds-date-tile > strong {
+    font: var(--pds-type-section);
+  }
+  .pds-agenda-events {
+    display: grid;
+    gap: var(--pds-space-3);
+    min-width: 0;
+  }
+  .pds-agenda-event {
+    position: relative;
+    padding-inline-start: var(--pds-space-3);
+    overflow-wrap: anywhere;
+  }
+  .pds-agenda-event::before {
+    content: '';
+    position: absolute;
+    inset-block: 2px;
+    inset-inline-start: 0;
+    width: 3px;
+    background: var(--pds-tone, var(--pds-muted-foreground));
+    border-radius: var(--pds-radius-pill);
+  }
+  .pds-agenda-event > * {
+    margin: 0;
+  }
+  .pds-agenda-title {
+    font: var(--pds-type-label);
+    font-weight: 600;
+  }
+  .pds-agenda-note {
+    font: var(--pds-type-secondary);
+    color: var(--pds-muted-foreground);
+  }
+}
+
+/* Fingers need more room than small controls take, so their edges reach further than they look. */
+@layer components {
+  @media (pointer: coarse) {
+    .pds-button-sm {
+      position: relative;
+    }
+    .pds-button-sm::after {
+      content: '';
+      position: absolute;
+      inset: calc((var(--pds-control-sm) - var(--pds-control-lg)) / 2) 0;
+    }
+    /* Smaller text makes iOS zoom in on the field. */
+    .pds-input {
+      font-size: 1rem;
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  // Local development only. Its entry file supplies a fake identity. Never deploy this config.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pobdeck",
+  "main": "./src/worker/dev.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "binding": "ASSETS", "run_worker_first": true },
+  "d1_databases": [{ "binding": "DB", "database_name": "pobdeck", "migrations_dir": "migrations" }],
+  // Refreshes calendar feeds.
+  "triggers": { "crons": ["*/10 * * * *"] },
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "pobdeck-files" }],
+  // Emails the owner's messages to their agent. It needs no address or domain to deploy, and
+  // locally it only pretends to send.
+  "send_email": [{ "name": "EMAIL" }],
+}
