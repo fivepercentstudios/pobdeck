@@ -45,7 +45,7 @@ Everything in these pictures is made up.
 - **Search:** finds anything on the deck, and adds things, from the keyboard.
 - **Agents:** Claude, Microsoft 365 Copilot and Muse have all been tested reading and writing. An OpenAI dot has connected, but has not been seen making a change yet. Every change is logged and can be undone.
 
-**Status:** working and in everyday use, but not yet version 1, so expect changes between releases. The deploy button has not been tried on a clean Cloudflare account yet. See [what has been tested and what is still open](docs/design.md#what-was-tested).
+**Status:** working and in everyday use, but not yet version 1, so expect changes between releases. The deploy button has been tried on a new Cloudflare account. See [what has been tested and what is still open](docs/design.md#what-was-tested).
 
 ## Feedback
 
@@ -56,6 +56,43 @@ To change the code or the documentation, see [Contributing](CONTRIBUTING.md).
 ## Get started
 
 You need a [Cloudflare](https://dash.cloudflare.com/sign-up) account and a GitHub or GitLab account. No domain is needed. To look around first, [run it on your computer](#work-on-the-code).
+
+You can follow the steps yourself, or [have an agent help](#set-it-up-with-an-agent).
+
+### Set it up with an agent
+
+An agent that can use a browser, such as an OpenAI dot, may be able to do much of this while you are there. One that cannot can still guide you through it. **Nobody has tried this from start to finish yet.** Cloudflare may also refuse an agent's browser, and then you do those steps yourself.
+
+While it is signed in, the agent can change anything in your Cloudflare account. Use a new account with nothing else in it, and sign the agent's browser out when you finish.
+
+```text
+Please help me set up POBdeck, a personal dashboard that runs in my own Cloudflare account. Read the "Get started" section of https://github.com/paulobrien/pobdeck and follow steps 1 to 4 in order. If you cannot open that page, tell me and stop.
+
+First, tell me whether you can use a browser for this. If you can, do the steps yourself and hand over to me where I say below. If you cannot, or a site blocks you, guide me through one step at a time and wait for me after each. If I cannot take over your browser to sign in, guide me through the steps in mine.
+
+Also ask which agents I want to connect, including you, so that you add only their redirect addresses.
+
+Hand over to me, and wait, for these:
+- creating accounts, signing in, codes, and checks that I am human
+- payment details, and accepting terms or a plan
+- approving access to my GitHub or GitLab account
+- adding the deck to you as an MCP server or plugin, and signing in to it
+
+Never ask me to put a password, code or card number in our chat.
+
+Rules:
+- Before you change anything, check with me that this is the right Cloudflare account. If it already has a Worker, database or bucket called pobdeck that we did not just make, stop and ask me.
+- Only make what the guide describes. Do not change or delete anything else, and do not buy anything. If the guide says to change a token's permissions, ask me first.
+- Before you press deploy, show me the names and choices on the form.
+- For Access, choose All traffic and the Cloudflare account policy. Then check with me whether anyone else is a member of this Cloudflare account. If so, change the policy to allow only my email address. Never allow an email domain, everyone, or a way round the sign-in. Show me the finished policy and wait for me to agree before you add the two secrets.
+- If something does not match the guide or fails, tell me exactly what you see. Do not guess or weaken a security setting to get past it.
+
+At the end, ask me to check two things on my own device. The deck should open after I sign in. In a private window, its address should show a sign-in page, not the deck or a setup guide. You have finished when both are right and you can read my deck through its MCP tools, or I say to leave connecting you until later.
+
+Then give me the deck's address, list everything you made, and remind me to sign your browser out of the deck, Cloudflare and GitHub or GitLab.
+```
+
+Once your agent is connected, carry on with [your first dashboard](#5-build-your-first-dashboard).
 
 ### 1. Prepare Cloudflare
 
@@ -70,7 +107,20 @@ Turn on two things in the Cloudflare dashboard. Both have a free plan or allowan
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/paulobrien/pobdeck)
 
-The button copies this repo to your GitHub or GitLab account, creates the database and the file storage, and deploys the deck. If it fails while applying migrations, give the build's API token D1 edit permission and run it again.
+To keep these steps open, hold Ctrl (⌘ on a Mac) as you select the button, which opens it in a new tab.
+
+**If you have not connected GitHub or GitLab to Cloudflare before, you need the button twice.** The first time, connect your account. If you then see a list of your own repos, do not choose one. Come back here and select the button again.
+
+Cloudflare then shows a form with a name for your copy, the Worker, the database and the file storage. It makes the copy as a new repo in your account, creates the rest and deploys the deck. The copy is not a fork, and does not exist until you deploy, so you will not find it in a list of your repos before then.
+
+On that form:
+
+- **Turn off preview builds.** They would build a separate copy of the deck for every other branch, without its settings.
+- **Turn on protection with Cloudflare Access,** for **All traffic**, with **Cloudflare account** as the policy. That lets in only members of your Cloudflare account, which is just you unless you have added others. Do not choose **Email domain** for a shared domain such as `gmail.com`, as it would let in everyone who has an address there. If the form does not offer this, you can do it in step 3.
+- Leave the deploy command as `npm run deploy`, which also sets up the database.
+- If you are asked whether your copy should be public or private, choose private.
+
+This worked on a new account in December 2026. If it fails while applying migrations, the build may not be allowed to change the database. In the Cloudflare dashboard, open **My Profile > API Tokens**, edit the token that the build uses and add **Account > D1 > Edit**. Then run the build again from the Worker's page.
 
 When it finishes, open the deck's address, which ends in `workers.dev`. It shows a setup guide and nothing else until the next step is done.
 
@@ -95,9 +145,8 @@ npm run deploy
 
 ### 3. Lock it to you
 
-1. In the Cloudflare dashboard, open **Workers & Pages**, your Worker, then its **Access** tab. Choose **Protect this Worker behind Access** and **All traffic**, allow only your own email address, and apply it.
-2. Open **Zero Trust > Access controls > Applications** and edit the new application. Copy its Audience (AUD) tag.
-3. On its **Advanced settings** tab, turn on **Managed OAuth**, which lets agents sign in. Under **Allowed redirect URIs**, add the addresses for the agents you use, then save. You can come back and add more later.
+1. In the Cloudflare dashboard, open **Workers & Pages**, your Worker, then its **Access** tab. If you turned Access on when you deployed, check that it covers **All traffic** and that its policy is **Cloudflare account**. If not, choose **Protect this Worker behind Access** and set the same. If other people are members of your Cloudflare account, edit the application's policy in Zero Trust to allow only your own email address.
+2. Open **Zero Trust > Access controls > Applications** and edit the new application. On its **Advanced settings** tab, turn on **Managed OAuth**, which lets agents sign in. Under **Allowed redirect URIs**, add the addresses for the agents you use, then save. You can come back and add more later.
 
    | Agent                 | Redirect URI                                                                                        |
    | --------------------- | --------------------------------------------------------------------------------------------------- |
@@ -109,14 +158,14 @@ npm run deploy
 
    Meta does not document Muse's address, so it may change.
 
-4. Back on the Worker, open **Settings > Variables and Secrets** and add two secrets:
+3. Get the two values below, then open the Worker again. Under **Settings > Variables and Secrets**, add them as secrets and deploy the change:
 
    | Secret               | Value                                                                                                                                                                |
    | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
    | `ACCESS_TEAM_DOMAIN` | Your team domain, such as `your-team.cloudflareaccess.com`. It is shown on the main **Workers & Pages** page. Your team name is also under **Zero Trust > Settings** |
-   | `ACCESS_AUD`         | The Audience tag you copied in part 2                                                                                                                                |
+   | `ACCESS_AUD`         | The Audience (AUD) tag of the same Access application, on its **Additional settings** tab. It is 64 letters and numbers                                              |
 
-5. Open the deck again and sign in. If you still see the setup guide, it says what is wrong.
+4. Open the deck again and sign in. If you still see the setup guide, it says what is wrong.
 
 Then open **Settings** on the deck to set its name, theme and time zone.
 
