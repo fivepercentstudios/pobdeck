@@ -115,7 +115,7 @@ With our conversion, the differences were in form only and no words were lost. `
 - The setup guide reads `/setup/status`, which needs no sign-in. It gives the kind of problem and never the settings themselves. A page that is refused for its sign-in now shows the guide too, so a wrong Audience tag explains itself.
 - For the connection check, the Worker asks for its own `/mcp` address with no sign-in and the names of four agents. This needs the `global_fetch_strictly_public` flag, which also stops the deck's other requests from skipping Cloudflare's public checks.
 - The ZIP is put together in the browser, so a deck with many pictures does not run into the free plan's processing limit.
-- A copy made by the deploy button may share no history with this repo, so the updater applies the difference between two releases instead of merging. `wrangler.jsonc` is combined setting by setting, because Cloudflare writes ids into every copy.
+- A copy made by the deploy button may share no history with this repo, so the updater applies a difference instead of merging. The button copies the newest code, not the last release, so the updater first finds the published commit whose files match the copy best, and starts from that. `wrangler.jsonc` is combined setting by setting, because Cloudflare writes ids into every copy.
 - The updater was tried on a copy at an older release with a history of its own, a database id and a note in its database. It ended up the same as the new one, apart from its id, and the note was still there after the migrations. The part that opens the pull request has not run on GitHub yet.
 - `export_read`, `connection_check` and the three email commands are for the page only, so the number of tools is still 39.
 
@@ -145,6 +145,10 @@ With our conversion, the differences were in form only and no words were lost. `
 
 Run `npm run try:mcp:live -- https://your-deck.example.com` to test a deck.
 
+### The deploy button
+
+In December 2026 the button deployed the deck on a new Cloudflare account, and the setup guide appeared after signing in through Access. It was not timed.
+
 ### Speed, accessibility and security
 
 - **2,000 notes of 10,000 characters:** on a local copy, a search took about a quarter of a second, and opening a note under a tenth. Typing took 10 to 44 ms a key with 2,000 notes in the sidebar. D1 has a full-text index, but it makes a database harder to export, so it is not used.
@@ -157,7 +161,7 @@ All browser tests were in Chromium.
 
 ## Still open
 
-- Deploy from the button on a clean Cloudflare account, and time it. The build's API token may need D1 edit permission added.
+- Set up a deck with an agent, using the prompt in the README. It has been read through by one agent, but not used.
 - Have a dot make a change. Record its name in the log, which callback address it used, and that it stays connected after its token is renewed.
 - Send an email from a live deck to an agent, and see it acted on.
 - Try Safari, Firefox, a screen reader, and typing on a real phone keyboard.

@@ -128,22 +128,24 @@ function SetupGuide() {
         <ol className="grid list-decimal gap-4 pl-6">
           <li>
             In the Cloudflare dashboard, open this Worker’s <strong>Access</strong> tab. Choose{' '}
-            <strong>Protect this Worker behind Access</strong> and <strong>All traffic</strong>, and
-            allow only your own email address.
+            <strong>Protect this Worker behind Access</strong> and <strong>All traffic</strong>,
+            with <strong>Cloudflare account</strong> as the policy, so that only members of your
+            account can sign in. Do not allow a shared email domain such as gmail.com.
           </li>
           <li>
             In <strong>Zero Trust</strong>, open <strong>Access controls</strong>, then{' '}
-            <strong>Applications</strong>, and edit the new application. Copy its Audience (AUD)
-            tag. Under <strong>Advanced settings</strong>, turn on <strong>Managed OAuth</strong> so
-            that agents can sign in, and add the redirect addresses of the agents you use. The
-            README lists them.
+            <strong>Applications</strong>, and edit the new application. Under{' '}
+            <strong>Advanced settings</strong>, turn on <strong>Managed OAuth</strong> so that
+            agents can sign in, and add the redirect addresses of the agents you use. The README
+            lists them.
           </li>
           <li>
             Back on the Worker, open <strong>Settings</strong>, then{' '}
             <strong>Variables and Secrets</strong>. Add two secrets: <Code>ACCESS_TEAM_DOMAIN</Code>
             , such as <Code>your-team.cloudflareaccess.com</Code>, and <Code>ACCESS_AUD</Code>, the
-            Audience tag. The team domain is shown on the main <strong>Workers & Pages</strong>{' '}
-            page.
+            Audience (AUD) tag. The team domain is shown on the main{' '}
+            <strong>Workers & Pages</strong> page. The tag is on the{' '}
+            <strong>Additional settings</strong> tab of the Access application.
           </li>
           <li>Reload this page and sign in.</li>
         </ol>
