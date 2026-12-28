@@ -1,12 +1,12 @@
-# POBdeck: product requirements
+# BotDeck: product requirements
 
 Written 21 December 2026, and last updated 22 December 2026 · Paul O'Brien (POB)
 
-Everything in version 1 is built, unless this says otherwise. [How POBdeck works](design.md) has the decisions made on the way and what is still to be tested.
+Everything in version 1 is built, unless this says otherwise. [How BotDeck works](design.md) has the decisions made on the way and what is still to be tested.
 
 ## Summary
 
-POBdeck is an open-source, self-hosted life dashboard that its owner edits in the browser and AI agents edit over MCP. Each deployment serves one owner, runs in their own Cloudflare account and sits behind Cloudflare Access.
+BotDeck is an open-source, self-hosted life dashboard that its owner edits in the browser and AI agents edit over MCP. Each deployment serves one owner, runs in their own Cloudflare account and sits behind Cloudflare Access.
 
 ### Goals
 
@@ -45,7 +45,7 @@ One Worker serves the React app, the web API and the MCP endpoint, so there is a
 ```mermaid
 flowchart TD
   B["Browser: React, Vite, Tailwind"] --> A["Cloudflare Access: sign-in for people, OAuth for agents"]
-  G["Agents: Claude, Muse, Microsoft 365 Copilot"] --> A
+  G["Agents: Claude, ChatGPT, Microsoft 365 Copilot, Muse and others"] --> A
   A --> API["Web API and live updates"]
   A --> MCP["MCP endpoint"]
   API --> C["Command layer: validate, apply, log, undo"]
@@ -78,21 +78,21 @@ Every record carries an id, timestamps, a version number and the actor that last
 
 ### Module contract
 
-Each module is a folder that declares its database migrations, settings schema, commands, MCP tools, screens and widgets. The core discovers modules at build time. Switching one off in settings is not built yet.
+Each module is a folder that declares its database migrations, settings schema, commands, MCP tools, screens and widgets. The core discovers modules at build time. The owner can turn off any but the deck's own widgets in settings, which keeps its data.
 
 ## Modules and dashboard widgets
 
 Version 1 ships a dashboard core and seven modules, each editable by hand and over MCP.
 
-| Module           | Version 1 includes                                                                                                                                       | Widgets                                             | Later                      |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | -------------------------- |
-| Calendar         | Month, week and agenda views; own events; read-only ICS feeds from Google and Outlook                                                                    | Today, next up, month                               | Two-way sync               |
-| Tasks            | List and kanban, categories, custom columns, due dates, priority, subtasks, repeats                                                                      | Due today, one column, counts                       | Time tracking              |
-| Habits           | Daily and weekly schedules, check-ins, streaks, history grid                                                                                             | Today’s habits, streak, heatmap                     | Health data imports        |
-| Images and icons | Upload library, built-in icon set, emoji, cover images                                                                                                   | Image, photo rotation, link tiles                   | Image generation by agents |
-| Tracker          | Things an agent follows for the owner, by group and status                                                                                               | Needs attention, items by group, filter             |                            |
-| Notes            | Block editor that saves as you type, nested notes, tags, favourites, archive, links, history, daily notes, templates, Markdown import and export, search | Pinned note, recent pages, quick capture            | Note databases             |
-| Deck widgets     | Free-form cards a person or agent defines                                                                                                                | Text, number, list, chart, link, embed, custom HTML | Shareable widget recipes   |
+| Module           | Version 1 includes                                                                                                                                                     | Widgets                                             | Later                      |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | -------------------------- |
+| Calendar         | Month, week and agenda views; own events; read-only ICS feeds from Google and Outlook                                                                                  | Today, next up, month                               | Two-way sync               |
+| Tasks            | List and kanban, categories, custom columns, due dates, priority, subtasks, repeats                                                                                    | Due today, one column, counts                       | Time tracking              |
+| Habits           | Daily and weekly schedules, check-ins, streaks, history grid                                                                                                           | Today’s habits, streak, heatmap                     | Health data imports        |
+| Images and icons | Upload library, built-in icon set, emoji, cover images                                                                                                                 | Image, photo rotation, link tiles                   | Image generation by agents |
+| Tracker          | Things an agent follows for the owner, by group and status                                                                                                             | Needs attention, items by group, filter             |                            |
+| Notes            | Block editor that saves as you type, nested notes, tags, favourites, archive, links, history, daily notes, templates, display mode, Markdown import and export, search | Pinned note, recent pages, quick capture            | Note databases             |
+| Deck widgets     | Free-form cards a person or agent defines                                                                                                                              | Text, number, list, chart, link, embed, custom HTML | Shareable widget recipes   |
 
 “Images and icons” is read here as a media library plus image and icon-tile widgets.
 
@@ -185,7 +185,7 @@ Cloudflare’s button documentation does not describe setting up Access, so step
 
 ### Releases
 
-All are live. The parts of “done when” that need someone else, or time, are listed in [How POBdeck works](design.md#still-open).
+All are live. The parts of “done when” that need someone else, or time, are listed in [How BotDeck works](design.md#still-open).
 
 | Release      | Scope                                                                               | Done when                                                             |
 | ------------ | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
@@ -209,7 +209,7 @@ All are live. The parts of “done when” that need someone else, or time, are 
 ### Open questions
 
 - [x] Where does the Fun design system live? In POB’s own `design-system` repo. The deck copies its tokens and styles.
-- [x] Is one owner per deployment right, or should a partner or family member sign in? One owner.
+- [x] Is one owner per deployment right, or should a partner or family member sign in? One owner. One account can host a deck for each person.
 - [ ] Are read-only calendar feeds enough for version 1, or is two-way sync essential? Built as read-only.
 - [ ] Does “images and icons” mean a library and widgets, or something else? Built as a library and widgets.
 - [x] Which Microsoft 365 tenant will Copilot use: personal project or work? Work.

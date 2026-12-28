@@ -21,8 +21,20 @@ const MAX_INTERVAL = 1000
 /** Enough for a daily event that began 40 years ago. */
 const MAX_PERIODS = 15_000
 
+/** How much following of rules is left, so that a feed made to be slow cannot take over. */
+export interface Budget {
+  left: number
+}
+/** Far more than a thousand real events need for a few months. */
+export const newBudget = (): Budget => ({ left: 300_000 })
+
+/** More than any real rule lists, such as every day of a month by its number. */
+const MAX_LIST = 400
+
 const CODES = WEEKDAYS.map((day) => day.slice(0, 2).toUpperCase())
-const numbers = (value: string | undefined) => value?.split(',').map(Number)
+const once = (value: string) => [...new Set(value.split(','))]
+const numbers = (value: string) => [...new Set(value.split(',').map(Number))]
+const within = (most: number) => (one: number) => one !== 0 && Math.abs(one) <= most
 
 /** Null for a rule this cannot follow, such as one that repeats every hour. */
 export function readRule(text: string): Rule | null {
@@ -37,8 +49,9 @@ export function readRule(text: string): Rule | null {
   if (['BYYEARDAY', 'BYWEEKNO', 'BYHOUR', 'BYMINUTE'].some((name) => parts[name]?.includes(','))) {
     return null
   }
+  if (Object.values(parts).some((value) => (value?.split(',').length ?? 0) > MAX_LIST)) return null
   if (parts.BYYEARDAY || parts.BYWEEKNO) return null
-  const days = parts.BYDAY?.split(',').map((code) => ({
+  const days = (parts.BYDAY ? once(parts.BYDAY) : undefined)?.map((code) => ({
     day: CODES.indexOf(code.slice(-2)),
     nth: Number(code.slice(0, -2) || 0),
   }))
@@ -48,9 +61,9 @@ export function readRule(text: string): Rule | null {
     weekStart: parts.WKST ? CODES.indexOf(parts.WKST) : 0,
     ...(parts.COUNT && { count: Number(parts.COUNT) }),
     ...(days && { days }),
-    ...(parts.BYMONTHDAY && { monthDays: numbers(parts.BYMONTHDAY)! }),
-    ...(parts.BYMONTH && { months: numbers(parts.BYMONTH)! }),
-    ...(parts.BYSETPOS && { positions: numbers(parts.BYSETPOS)! }),
+    ...(parts.BYMONTHDAY && { monthDays: numbers(parts.BYMONTHDAY) }),
+    ...(parts.BYMONTH && { months: numbers(parts.BYMONTH) }),
+    ...(parts.BYSETPOS && { positions: numbers(parts.BYSETPOS) }),
   }
   const all = [
     rule.interval,
@@ -63,7 +76,10 @@ export function readRule(text: string): Rule | null {
   const valid =
     all.every(Number.isInteger) &&
     rule.interval <= MAX_INTERVAL &&
-    (days ?? []).every(({ day }) => day >= 0)
+    (days ?? []).every(({ day, nth }) => day >= 0 && Math.abs(nth) <= 53) &&
+    (rule.monthDays ?? []).every(within(31)) &&
+    (rule.months ?? []).every((month) => month >= 1 && month <= 12) &&
+    (rule.positions ?? []).every(within(366))
   return valid && rule.weekStart >= 0 ? rule : null
 }
 
@@ -89,7 +105,9 @@ function daysOfMonth(rule: Rule, year: number, month: number, usual: number): nu
     .filter((day) => day >= first && day < next)
   if (!days) return numbered!
   const named = weekdaysIn(first, next, days)
-  return numbered ? named.filter((day) => numbered.includes(day)) : named
+  if (!numbered) return named
+  const wanted = new Set(numbered)
+  return named.filter((day) => wanted.has(day))
 }
 
 function choose(rule: Rule, days: number[]): number[] {
@@ -106,6 +124,7 @@ export function* datesOf(
   start: string,
   from: string,
   to: string,
+  budget = newBudget(),
 ): Generator<string, void> {
   const first = toNumber(start)
   const low = Math.max(toNumber(from), first)
@@ -169,10 +188,15 @@ export function* datesOf(
   // A rule with a count has to be followed from its start.
   const begin = count === Infinity ? Math.max(0, Math.floor(skip / interval)) : 0
 
+  const listed =
+    (rule.days?.length ?? 0) + (rule.monthDays?.length ?? 0) + (rule.positions?.length ?? 0)
+  const cost = (1 + listed) * (rule.freq === 'YEARLY' ? 12 : 1)
+
   let found = 0
   for (let index = begin; index < begin + MAX_PERIODS; index++) {
     const step = index * interval
-    if (begins(step) > high) return
+    if (begins(step) > high || budget.left <= 0) return
+    budget.left -= cost
     for (const day of choose(rule, days(step))) {
       if (day < first) continue
       if (day > high || ++found > count) return
@@ -182,10 +206,10 @@ export function* datesOf(
 }
 
 /** The last date of a rule with a count, or `to` if it goes on past that. */
-export function endOf(rule: Rule, start: string, to: string): string {
+export function endOf(rule: Rule, start: string, to: string, budget = newBudget()): string {
   let last = start
   let left = rule.count ?? Infinity
-  for (const date of datesOf(rule, start, start, to)) {
+  for (const date of datesOf(rule, start, start, to, budget)) {
     last = date
     if (--left <= 0) return last
   }

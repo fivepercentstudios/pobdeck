@@ -10,13 +10,15 @@ import {
   type Placed,
 } from '../../shared/grid.js'
 import { LABEL_COLOURS } from '../../shared/colours.js'
-import { ICON_NAMES } from '../../shared/icons.js'
+import { ICON_BY_NAME } from '../../shared/page-icons.js'
 import { HEIGHTS, STYLES, type Height } from '../../shared/look.js'
-import { findWidgetType, widgetTypes } from '../registry.js'
+import { findWidgetType, moduleOfWidget, widgetTypes } from '../registry.js'
 import { dashboardSchema, dashboardType, readDashboards } from './dashboards.js'
 import { defineRead, defineWrite } from './define.js'
 import { CommandError } from './errors.js'
+import { iconName, savedIcon } from './icons.js'
 import { orNull } from './nullable.js'
+import { checkModuleOn, readSettings } from './settings.js'
 import {
   type Draft,
   findRecord,
@@ -51,14 +53,12 @@ const title = z.string().trim().max(100)
 const height = z
   .enum(HEIGHTS)
   .describe(
-    'fit makes it as tall as its content, and its height in rows is then only a guess. fixed uses the height in rows, and scrolls.',
+    'fit makes it as tall as its content, and its height in rows is then only a guess. fixed uses the height in rows, and scrolls. page fills the space left on the page: the free columns beside it, and down to the bottom of the window, less any widgets below it.',
   )
 const style = z
   .enum(STYLES)
   .describe('card is a box. highlight is a coloured box, for one or two. plain has no box.')
-const icon = z
-  .enum(ICON_NAMES, `Choose an icon: ${ICON_NAMES.join(', ')}.`)
-  .describe('Shown beside the title.')
+const icon = iconName.describe(`Shown beside the title. ${ICON_BY_NAME}`)
 const colour = z.enum(LABEL_COLOURS).describe('The colour of its icon.')
 
 /** What a tool can set. */
@@ -81,10 +81,10 @@ const widgetData = z.object({
   // Widgets saved before these existed have none.
   height: height.optional(),
   style: style.optional(),
-  icon: icon.optional(),
+  icon: savedIcon.optional(),
   colour: colour.optional(),
 })
-type WidgetData = z.infer<typeof widgetData>
+export type WidgetData = z.infer<typeof widgetData>
 type StoredWidget = StoredRecord<WidgetData>
 
 const DASHBOARD_ID = "COALESCE(data ->> 'dashboard', 'home')"
@@ -95,9 +95,17 @@ export const widgetType: RecordType<WidgetData> = {
   schema: widgetData,
   title: ({ type, title, settings }) =>
     title || findWidgetType(type)?.label?.(settings) || findWidgetType(type)?.title || type,
-  notSearched: ['$.type', '$.dashboard', '$.height', '$.style', '$.icon', '$.colour'],
+  notSearched: [
+    '$.settings.character',
+    '$.type',
+    '$.dashboard',
+    '$.height',
+    '$.style',
+    '$.icon',
+    '$.colour',
+  ],
   visible: `${DASHBOARD_ID} IN (SELECT id FROM dashboards WHERE deleted_at IS NULL)`,
-  belongsTo: { type: 'dashboard', id: DASHBOARD_ID, of: ({ dashboard }) => dashboard },
+  belongsTo: { types: ['dashboard'], id: () => DASHBOARD_ID, of: ({ dashboard }) => dashboard },
   async checkRestore(db, back) {
     const groups = Map.groupBy(back, ({ data }) => data.dashboard)
     const [dashboards, widgets] = await Promise.all([
@@ -113,15 +121,41 @@ export const widgetType: RecordType<WidgetData> = {
         throw new CommandError('conflict', `A dashboard holds up to ${MAX_WIDGETS} widgets.`)
       }
     }
+    await checkSize(db, sizeOf(back.map(({ data }) => data.settings)))
   },
+}
+
+/** Every widget is read at once, so what all their settings hold together has a limit. */
+const MAX_SETTINGS = 5_000_000
+const sizeOf = (value: unknown) => JSON.stringify(value).length
+
+async function checkSize(db: D1Database, adding: number) {
+  // Few come close to this, so most need no look at the others.
+  if (adding < 2000) return
+  const size = await db
+    .prepare('SELECT SUM(LENGTH(data)) AS size FROM widgets WHERE deleted_at IS NULL')
+    .first<number | null>('size')
+  if ((size ?? 0) + adding > MAX_SETTINGS) {
+    throw new CommandError(
+      'conflict',
+      'The widgets on this deck hold too much. Put long text in notes, or delete some widgets.',
+    )
+  }
 }
 
 const widgetSchema = widgetData.extend(recordFields)
 
-const defaultHeight = (type: string): Height => (findWidgetType(type)?.fills ? 'fixed' : 'fit')
+export const defaultHeight = (type: string): Height =>
+  findWidgetType(type)?.fills ? 'fixed' : 'fit'
 
 const toWidget = ({ data, ...record }: StoredWidget) =>
   widgetSchema.parse({ ...record, height: defaultHeight(data.type), style: 'card', ...data })
+
+/** A widget as an agent sees it beside others. `record_read` gives all of it. */
+export const briefly = (widget: z.infer<typeof widgetSchema>) => {
+  const brief = findWidgetType(widget.type)?.brief
+  return brief ? { ...widget, settings: brief(widget.settings) } : widget
+}
 
 function applyLook(
   type: string,
@@ -131,7 +165,7 @@ function applyLook(
   if (height === 'fit' && findWidgetType(type)?.fills) {
     throw new CommandError(
       'invalid_input',
-      `A widget of type ${type} fills its box, so its height must be fixed.`,
+      `A widget of type ${type} fills its box, so its height must be fixed or page.`,
     )
   }
   const next = { ...data }
@@ -156,8 +190,8 @@ const loadDashboard = async (db: D1Database, dashboard: string) =>
 export const dashboardWithWidgets = dashboardSchema.extend({ widgets: z.array(widgetSchema) })
 
 /** Every dashboard as the page shows it, with its widgets in reading order. */
-export async function readDeck(db: D1Database) {
-  const [dashboards, all] = await Promise.all([readDashboards(db), loadWidgets(db)])
+export async function readDeck(db: D1Database, order: readonly string[]) {
+  const [dashboards, all] = await Promise.all([readDashboards(db, order), loadWidgets(db)])
   return dashboards.map((dashboard) => {
     const widgets = all.filter((widget) => widget.data.dashboard === dashboard.id)
     const phone = new Map(layoutOf(widgets, 'phone').map(({ id, ...box }) => [id, box]))
@@ -206,7 +240,10 @@ function savePositions(
   return versions
 }
 
-function checkSettings(type: string, value: Record<string, unknown>): Record<string, unknown> {
+export function checkSettings(
+  type: string,
+  value: Record<string, unknown>,
+): Record<string, unknown> {
   const definition = findWidgetType(type)
   if (!definition) {
     throw new CommandError('invalid_input', `This deck has no ${type} widget.`)
@@ -216,10 +253,10 @@ function checkSettings(type: string, value: Record<string, unknown>): Record<str
   const problems = result.error.issues.map((issue) =>
     issue.path.length ? `${issue.path.join('.')}: ${issue.message}` : issue.message,
   )
-  throw new CommandError(
-    'invalid_input',
-    `The ${type} settings are not valid. ${problems.join(' ')}`,
-  )
+  throw new CommandError('invalid_input', 'The {type} settings are not valid. {problems}', {
+    type,
+    problems: problems.join(' '),
+  })
 }
 
 // Agents cannot see the page, so this tells them what works on it.
@@ -227,6 +264,7 @@ const ADVICE = [
   'Give the page a main part and a side part, such as 8 and 4 columns, instead of many boxes of the same size.',
   'Put what needs the owner first. Put small extras last, or at the side.',
   'Keep the height as fit where canFit is true, so nothing is cut off or half empty.',
+  'For one widget that should fill a dashboard, such as a room or an embed, set its height to page.',
   'Give the main widgets an icon. Use few colours, each with one meaning: teal, violet and pink for groups, as amber, green and blue already mean a status.',
   'Split a long list into groups, with a widget for each, two across.',
   'Use the widget made for the content: agenda for anything with a date, tracker_items for things you follow, number for a figure. Use custom HTML only for what no other widget can show.',
@@ -239,8 +277,10 @@ export const widgetTypesList = defineRead({
   name: 'widget_types',
   title: 'List widget types',
   description:
-    'List the kinds of widget this deck has, with a JSON schema for the settings of each. It also has advice on layout. Read this before adding or changing widgets.',
-  input: z.object({}),
+    'List the kinds of widget this deck has, with a JSON schema for the settings of each. It also has advice on layout. Read this before adding or changing widgets. With a type, it lists only that one, with its directions if it has some.',
+  input: z.object({
+    type: z.string().max(50).optional().describe('Leave out for every type.'),
+  }),
   output: z.object({
     columns: z
       .object({ desktop: z.number().int(), phone: z.number().int() })
@@ -252,22 +292,32 @@ export const widgetTypesList = defineRead({
         title: z.string(),
         description: z.string(),
         defaultSize: z.object({ w: z.number().int(), h: z.number().int() }),
+        defaultStyle: z.enum(STYLES),
         canFit: z.boolean().describe('Whether its height can be fit.'),
         settings: settings.describe('JSON schema for the settings.'),
+        guide: z.string().optional().describe('Directions for making what its settings need.'),
       }),
     ),
   }),
-  async run() {
+  async run({ type: wanted }, { db }) {
+    const off = new Set<string | undefined>((await readSettings(db)).modulesOff)
+    const offered = widgetTypes.filter(({ type }) => !off.has(moduleOfWidget(type)))
+    const listed = wanted ? offered.filter(({ type }) => type === wanted) : offered
+    if (listed.length === 0) {
+      throw new CommandError('invalid_input', `This deck has no ${wanted} widget.`)
+    }
     return {
       columns: COLUMNS,
       advice: ADVICE,
-      types: widgetTypes.map(({ type, title, description, size, fills, settings }) => ({
+      types: listed.map(({ type, title, description, size, style, fills, settings, guide }) => ({
         type,
         title,
         description,
         defaultSize: size,
+        defaultStyle: style ?? 'card',
         canFit: !fills,
         settings: z.toJSONSchema(settings, { io: 'input' }) as Record<string, unknown>,
+        ...(wanted && guide && { guide: guide() }),
       })),
     }
   },
@@ -299,11 +349,14 @@ export const widgetsAdd = defineWrite({
       .max(20),
   }),
   output: z.object({ widgets: z.array(widgetSchema) }),
+  forAgents: (result) => ({ ...result, widgets: result.widgets.map(briefly) }),
   destructive: false,
   // An embed asks another site for its page.
   openWorld: true,
   async prepare({ dashboard: chosen, widgets: added }, { db }, draft) {
-    const dashboard = chosen ?? (await readDashboards(db))[0]?.id
+    await checkModuleOn(db, ...added.map(({ type }) => moduleOfWidget(type)))
+    const dashboard =
+      chosen ?? (await readDashboards(db, (await readSettings(db)).dashboardOrder))[0]?.id
     if (dashboard === undefined) {
       throw new CommandError('conflict', 'This deck has no dashboard. Add one first.')
     }
@@ -317,6 +370,7 @@ export const widgetsAdd = defineWrite({
       id: crypto.randomUUID(),
       settings: checkSettings(widget.type, widget.settings),
     }))
+    await checkSize(db, sizeOf(planned.map(({ settings }) => settings)))
 
     let layout = layoutOf(existing, 'desktop')
     const positioned = planned.flatMap(({ id, position }) =>
@@ -370,6 +424,7 @@ export const widgetUpdate = defineWrite({
     ...look,
   }),
   output: z.object({ widget: widgetSchema }),
+  forAgents: (result) => ({ ...result, widget: briefly(result.widget) }),
   destructive: true,
   // An embed asks another site for its page.
   openWorld: true,
@@ -380,6 +435,7 @@ export const widgetUpdate = defineWrite({
       title: title ?? before.data.title,
       settings: checkSettings(before.data.type, { ...before.data.settings, ...settings }),
     }
+    await checkSize(db, sizeOf(data.settings) - sizeOf(before.data.settings))
     if (dashboard !== undefined && dashboard !== data.dashboard) {
       await checkDashboard(db, dashboard)
       const others = await loadDashboard(db, dashboard)

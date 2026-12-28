@@ -1,0 +1,335 @@
+import { readCharacter } from './character.js'
+import { shapeCharacter } from './shaping.js'
+import { Surface } from './surface.js'
+
+const r2 = (n) => Math.round(n * 100) / 100 || 0
+const at3 = (v) => `[${v.map(r2).join(', ')}]`
+const CELL = 0.04
+
+function boxOf({ geometry }) {
+  geometry.computeBoundingBox()
+  const { min, max } = geometry.boundingBox
+  return { min: min.toArray(), max: max.toArray() }
+}
+/** Points on a shape, to measure from: its corners, and the middles of its triangles. */
+function pointsOf({ geometry }) {
+  const p = geometry.attributes.position.array
+  const order = geometry.index?.array
+  const out = []
+  for (let i = 0; i < p.length; i += 3) out.push([p[i], p[i + 1], p[i + 2]])
+  if (order)
+    for (let i = 0; i < order.length; i += 3)
+      out.push(
+        [0, 1, 2].map(
+          (c) => (p[order[i] * 3 + c] + p[order[i + 1] * 3 + c] + p[order[i + 2] * 3 + c]) / 3,
+        ),
+      )
+  return out
+}
+const every = (list, most) =>
+  list.length <= most
+    ? list
+    : Array.from({ length: most }, (_, i) => list[Math.floor((i * list.length) / most)])
+/** How far apart two shapes are, at their nearest, and the step that would bring them together. */
+function apart(a, b) {
+  let [best, step] = [Infinity, [0, 0, 0]]
+  for (const p of a.few) {
+    const cell = p.map((v) => Math.floor(v / CELL))
+    let near = null
+    for (let x = -1; x <= 1; x++)
+      for (let y = -1; y <= 1; y++)
+        for (let z = -1; z <= 1; z++)
+          near = (near ?? []).concat(
+            b.grid.get(`${cell[0] + x},${cell[1] + y},${cell[2] + z}`) ?? [],
+          )
+    for (const q of near.length ? near : b.few) {
+      const d = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2])
+      if (d < best) [best, step] = [d, q.map((v, i) => v - p[i])]
+    }
+    if (best < 0.004) break
+  }
+  return { gap: best, step }
+}
+
+/**
+ * Checks a character file as fully as can be done without looking at it. Problems stop it from
+ * being used; warnings are things that will probably look wrong.
+ */
+export function check(raw) {
+  const { character: c, problems } = readCharacter(raw)
+  const warnings = []
+  const nothing = { character: null, problems, warnings, report: [] }
+  if (!c) return nothing
+  let shaped
+  try {
+    shaped = shapeCharacter(c)
+  } catch (error) {
+    problems.push(`file: ${error.message}`)
+    return nothing
+  }
+  const { made, surface, problems: unmade, triangles } = shaped
+  problems.push(...unmade)
+  if (problems.length) return nothing
+
+  const always = c.parts.length
+  const things = made
+    .filter((m) => !m.trim)
+    .map((m) => {
+      const all = pointsOf(m)
+      const grid = new Map()
+      for (const p of all) {
+        const key = p.map((v) => Math.floor(v / CELL)).join()
+        ;(grid.get(key) ?? grid.set(key, []).get(key)).push(p)
+      }
+      const other =
+        c.parts.find((p) => p.name === m.name).mirror &&
+        made.find((o) => o.name === m.name && !o.trim) !== m
+      return {
+        ...m,
+        ...boxOf(m),
+        grid,
+        few: every(all, 260),
+        other,
+        title: `part "${m.name}"${other ? ' (its mirror copy)' : ''}`,
+        reach: (c.materials[m.material]?.length ?? 0) + 0.012,
+      }
+    })
+  const own = things.filter((m) => m.joint !== 'held' && m.shape !== 'sparkles')
+
+  // Its size, and where it stands.
+  const low = Math.min(...own.map((m) => m.min[1]))
+  const high = Math.max(...own.map((m) => m.max[1]))
+  if (low < -0.02)
+    problems.push(
+      `${own.find((m) => m.min[1] === low).title}: It goes ${r2(-low)} below the floor. The floor is 0.`,
+    )
+  if (low > 0.03)
+    problems.push(`file: The lowest part is ${r2(low)} above the floor. The feet have to touch 0.`)
+  if (high < 1 || high > 1.65)
+    problems.push(
+      `file: It is ${r2(high)} tall. It has to be between 1 and 1.65, with the top of the head at about 1.25.`,
+    )
+  for (const m of things) {
+    if (Math.max(-m.min[0], m.max[0]) > 0.75 || Math.max(-m.min[2], m.max[2]) > 0.75)
+      problems.push(
+        `${m.title}: It reaches from ${at3(m.min)} to ${at3(m.max)}. Nothing can be more than 0.75 from the middle.`,
+      )
+  }
+
+  // Everything has to touch something that touches the body.
+  const group = own.map((_, i) => i)
+  const find = (i) => (group[i] === i ? i : (group[i] = find(group[i])))
+  const gaps = new Map()
+  for (let i = 0; i < own.length; i++)
+    for (let k = i + 1; k < own.length; k++) {
+      const [a, b] = [own[i], own[k]]
+      const reach = a.reach + b.reach + 0.008
+      const boxes = Math.max(
+        ...[0, 1, 2].map((n) => Math.max(a.min[n] - b.max[n], b.min[n] - a.max[n])),
+      )
+      if (boxes > 0.3) continue
+      const near = apart(a, b)
+      gaps.set(`${i},${k}`, near)
+      if (near.gap < reach || inside(a, b) || inside(b, a)) group[find(i)] = find(k)
+    }
+  function inside(a, b) {
+    if (!['ball', 'turned', 'sweep', 'box', 'puff'].includes(b.shape) || a.few.length === 0)
+      return false
+    b.surface ??= new Surface([b.geometry])
+    return a.few.some((p, i) => i % 20 === 0 && b.surface.inside(...p))
+  }
+  const main = find(own.findIndex((m) => m.joint === 'body'))
+  const said = new Set()
+  own.forEach((m, i) => {
+    if (find(i) === main || said.has(find(i))) return
+    said.add(find(i))
+    let best = null
+    own.forEach((o, k) => {
+      if (find(k) === find(i)) return
+      const g = gaps.get(i < k ? `${i},${k}` : `${k},${i}`)
+      if (g && (!best || g.gap < best.gap))
+        best = { gap: g.gap, step: i < k ? g.step : g.step.map((v) => -v), to: o }
+    })
+    problems.push(
+      `${m.title}: It touches nothing. ${best ? `The nearest is "${best.to.name}", ${r2(best.gap)} away. Move it by about ${at3(best.step)}.` : 'It is far from everything else.'}`,
+    )
+  })
+
+  // Parts that nobody can see.
+  for (const m of own) {
+    if (m.when.length < 6) continue
+    const hider = own.find(
+      (o) =>
+        o !== m &&
+        o.joint === m.joint &&
+        ['ball', 'turned'].includes(o.shape) &&
+        o.when.length === 6 &&
+        ((o.surface ??= new Surface([o.geometry])),
+        every(m.few, 50).every((p) => o.surface.inside(...p))),
+    )
+    if (hider)
+      warnings.push(
+        `${m.title}: It is completely inside "${hider.name}", so it cannot be seen. Move it out or make it larger.`,
+      )
+  }
+
+  // Something laid on one layer can be behind the next.
+  for (const m of own) {
+    const { snap } = c.parts.find((p) => p.name === m.name)
+    if (!snap || m.other || c.parts.find((p) => p.name === m.name).back) continue
+    const [x, y] = [0, 1].map((n) => (m.min[n] + m.max[n]) / 2)
+    const over = own.find(
+      (o) =>
+        o.name !== m.name &&
+        o.name !== snap &&
+        o.joint === m.joint &&
+        o.when.length === 6 &&
+        ['wrap', 'collar', 'scarf', 'ball', 'turned'].includes(o.shape) &&
+        (surface(o.name).front(x, y) ?? -9) > m.max[2],
+    )
+    if (over)
+      warnings.push(
+        `${m.title}: It is behind "${over.name}". Snap it to that instead of "${snap}", or move one of them.`,
+      )
+  }
+
+  // The face has to be in front.
+  const { face } = c
+  const head = surface(face.on)
+  const spots = [
+    ['An eye', [face.eyes.at[0], face.eyes.at[1]], 'eyes'],
+    ['The mouth', face.mouth.at, 'mouth'],
+  ]
+  for (const [title, [x, y], key] of spots) {
+    const z = head.front(x, y)
+    if (z === null) {
+      problems.push(
+        `face.${key}: It is not in front of "${face.on}", which goes from ${at3(own.find((m) => m.name === face.on).min)} to ${at3(own.find((m) => m.name === face.on).max)}. Change its "at", which is ${at3([x, y])}.`,
+      )
+      continue
+    }
+    for (const m of own) {
+      if (
+        m.name === face.on ||
+        (key === 'mouth' && m.name === face.muzzle) ||
+        !['head', 'body'].includes(m.joint)
+      )
+        continue
+      const over = surface(m.name).front(x, y)
+      if (over !== null && over > z + 0.02) {
+        problems.push(
+          `face.${key}: ${title} is behind "${m.name}"${m.when.length < 6 ? ` when that is worn (${m.when.join(', ')})` : ''}. Move or shrink one of them.${key === 'mouth' && !face.muzzle ? ' If that part is a muzzle, name it in "muzzle".' : ''}`,
+        )
+        break
+      }
+    }
+  }
+  if (face.skin)
+    for (const [title, [x, y]] of spots) {
+      const { at, size } = face.skin
+      if (!face.muzzle && (Math.abs(x - at[0]) > size[0] || Math.abs(y - at[1]) > size[1]))
+        warnings.push(`face.skin: ${title} is outside the bare skin, so fur may cover it.`)
+    }
+
+  // Limbs that are not where they turn.
+  for (const [joint, [x, y]] of [
+    ['rightArm', c.joints.shoulder],
+    ['rightLeg', c.joints.hip],
+  ]) {
+    const limb = own.filter((m) => m.joint === joint)
+    const [bottom, top] = [
+      Math.min(...limb.map((m) => m.min[1])),
+      Math.max(...limb.map((m) => m.max[1])),
+    ]
+    const [left, right] = [
+      Math.min(...limb.map((m) => m.min[0])),
+      Math.max(...limb.map((m) => m.max[0])),
+    ]
+    const name = joint === 'rightArm' ? 'shoulder' : 'hip'
+    if (x < left - 0.02 || x > right + 0.02 || y < bottom || y > top + 0.03)
+      problems.push(
+        `joints.${name}: It is at ${at3([x, y])}, but the ${joint} parts are from ${at3([left, bottom])} to ${at3([right, top])}. The joint has to be inside the top of the limb. List limbs as they hang straight down.`,
+      )
+  }
+  const trunk = Math.max(
+    ...own
+      .filter(
+        (m) =>
+          m.joint === 'body' &&
+          !m.other &&
+          m.when.length === 6 &&
+          ['turned', 'ball', 'wrap'].includes(m.shape),
+      )
+      .map((m) => surface(m.name).out(Math.PI / 2, c.joints.shoulder[1]) ?? 0),
+  )
+  if (c.joints.shoulder[0] > trunk)
+    warnings.push(
+      `joints.shoulder: It is ${r2(c.joints.shoulder[0])} from the middle, but the body and clothes reach only ${r2(trunk)} at that height, so the arms will look stuck on the outside. Move the shoulder and the arm parts in to about ${r2(trunk - 0.05)}.`,
+    )
+  for (const m of own) {
+    if (m.joint === 'rightArm' && m.max[0] < 0)
+      warnings.push(
+        `${m.title}: It is on the rightArm but on the left (x below 0). "right" means x above 0, which is the viewer's right.`,
+      )
+    if (
+      m.joint === 'body' &&
+      m.max[1] > 1 &&
+      c.joints.neck &&
+      !c.parts.find((p) => p.name === face.on && p.on === 'body')
+    )
+      warnings.push(
+        `${m.title}: It is on "body" but reaches the head's height. If it is worn on the head, put it on "head", so that it turns with it.`,
+      )
+  }
+
+  // Things held have to be where the hands are.
+  const held = things.filter((m) => m.joint === 'held')
+  if (held.length) {
+    const mid = [0, 1, 2].map(
+      (n) => (Math.min(...held.map((m) => m.min[n])) + Math.max(...held.map((m) => m.max[n]))) / 2,
+    )
+    const back = Math.min(...held.map((m) => m.min[2]))
+    const chest = surface(c.parts.find((p) => p.on === 'body').name).front(0, mid[1]) ?? 0.2
+    if (back < chest - 0.03)
+      warnings.push(
+        `part "${held[0].name}": It goes into the body, which reaches ${r2(chest)} forward at that height. Move it forward by ${r2(chest - back)}.`,
+      )
+    const reach =
+      c.joints.shoulder[1] -
+      Math.min(...own.filter((m) => m.joint === 'rightArm').map((m) => m.min[1]))
+    const hand = [
+      c.joints.shoulder[0],
+      c.joints.shoulder[1] - reach * Math.cos(0.98),
+      reach * Math.sin(0.98),
+    ]
+    if (Math.abs(mid[1] - hand[1]) > 0.2 || Math.abs(mid[2] - hand[2]) > 0.25)
+      warnings.push(
+        `part "${held[0].name}": The hands meet at about ${at3([0, hand[1], hand[2]])}, but the middle of what is held is ${at3(mid)}.`,
+      )
+  }
+
+  // Small things that will not show up.
+  const tone = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  const alike = (a, b) => Math.hypot(...tone(a).map((v, i) => v - tone(b)[i])) < 24
+  for (const p of c.parts) {
+    if (!p.snap) continue
+    const behind = c.materials[c.parts.find((o) => o.name === p.snap).material].colour
+    if (p.edge && !alike(c.materials[p.edge.material].colour, behind)) continue
+    if (alike(c.materials[p.material].colour, behind))
+      warnings.push(
+        `part "${p.name}": It is almost the same colour as "${p.snap}", which it lies on, so it will hardly show.`,
+      )
+  }
+  if (always < 8 && c.name !== 'Jolly')
+    warnings.push(
+      `file: It has only ${always} parts. Most looks need 25 to 80. Check that nothing in the pictures was left out.`,
+    )
+
+  const report = things
+    .filter((m) => !m.other)
+    .map(
+      (m) =>
+        `${m.name}: left ${r2(m.min[0])}, right ${r2(m.max[0])}, bottom ${r2(m.min[1])}, top ${r2(m.max[1])}, back ${r2(m.min[2])}, front ${r2(m.max[2])}`,
+    )
+  return { character: problems.length ? null : c, problems, warnings, report, triangles }
+}

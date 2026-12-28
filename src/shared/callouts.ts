@@ -35,16 +35,21 @@ const COLOURS: Record<string, LabelColour> = {
 
 export function calloutLook(kind: string): { label: string; colour: LabelColour } {
   const name = kind.toLowerCase()
-  return (
-    (CALLOUTS as Record<string, { label: string; colour: LabelColour }>)[name] ?? {
-      label: name.charAt(0).toUpperCase() + name.slice(1),
-      colour: COLOURS[name] ?? 'grey',
-    }
-  )
+  // Anyone can make up a name, including one that every object has, such as constructor.
+  if (Object.hasOwn(CALLOUTS, name)) return CALLOUTS[name as CalloutKind]
+  return {
+    label: name.charAt(0).toUpperCase() + name.slice(1),
+    colour: (Object.hasOwn(COLOURS, name) && COLOURS[name]) || 'grey',
+  }
 }
 
 /** Whether it opens and closes: `-` starts closed and `+` starts open. */
 export type Fold = '' | '-' | '+'
+
+/** What was pasted could hold anything, and it is written into the note as it is. */
+export const asKind = (kind: unknown) =>
+  /^[\w-]{1,30}$/.test(String(kind)) ? String(kind) : 'note'
+export const asFold = (fold: unknown): Fold => (fold === '-' || fold === '+' ? fold : '')
 
 export interface Callout {
   kind: string

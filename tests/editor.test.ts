@@ -205,3 +205,29 @@ it('keeps hundreds of random notes', () => {
     expect(save(saved)).toBe(saved)
   }
 })
+
+it('leaves a table that is mostly empty as text, and keeps a large full one', () => {
+  const row = (cells: number) => `|${' a |'.repeat(cells)}`
+  const table = (first: number, others: number, rows: number) =>
+    [row(first), `|${' - |'.repeat(first)}`, ...Array(rows).fill(row(others))].join('\n')
+  const types = (text: string) => toEditor(text).content!.map(({ type }) => type)
+  expect(types(table(300, 1, 300))).toEqual(['sourceBlock'])
+  expect(types(table(10, 10, 300))).toEqual(['table'])
+  expect(types(table(5, 2, 10))).toEqual(['table'])
+})
+
+it('writes only the kind and fold of a callout, whatever was pasted', () => {
+  const callout = (attrs: object) =>
+    toMarkdownText({
+      type: 'doc',
+      content: [
+        {
+          type: 'callout',
+          attrs: { ...attrs },
+          content: [{ type: 'calloutTitle' }, { type: 'paragraph' }],
+        },
+      ],
+    })
+  expect(callout({ kind: 'tip', fold: '-' })).toContain('[!tip]-')
+  expect(callout({ kind: 'x](https://example.com)', fold: '\n# Hi' }).trim()).toBe('> [!note]')
+})

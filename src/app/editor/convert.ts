@@ -9,7 +9,7 @@ import type {
 } from 'mdast'
 import { gfmToMarkdown } from 'mdast-util-gfm'
 import { defaultHandlers, toMarkdown, type Handle } from 'mdast-util-to-markdown'
-import { readCallout } from '../../shared/callouts.js'
+import { asFold, asKind, readCallout } from '../../shared/callouts.js'
 import { highlightToMarkdown } from '../../shared/highlight.js'
 import { readMarkdown, splitBlocks } from '../../shared/markdown-tree.js'
 import { pictureId } from '../../shared/pictures.js'
@@ -27,6 +27,8 @@ export interface EditorMark {
   attrs?: Record<string, unknown>
 }
 type Block = BlockContent | DefinitionContent
+
+const MAX_FILLED = 2000
 
 const MARK_NAMES = {
   strong: 'bold',
@@ -145,7 +147,13 @@ export function toEditor(markdown: string): EditorNode {
       case 'list':
         return list(node)
       case 'table': {
-        const columns = Math.max(...node.children.map((row) => row.children.length))
+        const widths = node.children.map((row) => row.children.length)
+        const columns = Math.max(...widths)
+        // The editor fills every row, so one very long row would make a huge table.
+        const cells = columns * widths.length
+        if (cells > MAX_FILLED && cells > 2 * widths.reduce((sum, width) => sum + width, 0)) {
+          return [{ type: 'sourceBlock', attrs: { source: ownSource(node) } }]
+        }
         return [
           {
             type: 'table',
@@ -236,7 +244,7 @@ function nest(nodes: EditorNode[], newLine: string): PhrasingContent[] {
       first.value = first.value.slice(before.length)
     }
     if (last?.type === 'text') {
-      after = last.value.match(/\s*$/)![0]
+      after = last.value.slice(last.value.trimEnd().length)
       last.value = last.value.slice(0, last.value.length - after.length)
     }
     const words = children.filter((child) => child.type !== 'text' || child.value)
@@ -255,11 +263,24 @@ function nest(nodes: EditorNode[], newLine: string): PhrasingContent[] {
   return out
 }
 
+/** How many spaces and tabs a line ends with. A pattern would take far too long on a long run. */
+function trailing(line: string): number {
+  let end = line.length
+  while (line[end - 1] === ' ' || line[end - 1] === '\t') end--
+  return line.length - end
+}
+
 /** Takes out spaces that Markdown would ignore, which would otherwise be written as codes. */
 function tidy(nodes: PhrasingContent[]): PhrasingContent[] {
   nodes.forEach((node, index) => {
     if (node.type !== 'text') return
-    node.value = node.value.replace(/[ \t]*\n[ \t]*/g, '\n')
+    const lines = node.value.split('\n')
+    node.value = lines
+      .map((line, at) => {
+        const start = at === 0 ? line : line.replace(/^[ \t]+/, '')
+        return at === lines.length - 1 ? start : start.slice(0, start.length - trailing(start))
+      })
+      .join('\n')
     if (index === 0) node.value = node.value.trimStart()
     if (index === nodes.length - 1) node.value = node.value.trimEnd()
   })
@@ -322,7 +343,7 @@ function blocks(nodes: EditorNode[] = []): Block[] {
         const [heading, ...body] = content
         const title = oneLine(heading?.content)
         const kept = blocks(body)
-        const mark = `[!${node.attrs?.kind}]${node.attrs?.fold ?? ''}`
+        const mark = `[!${asKind(node.attrs?.kind)}]${asFold(node.attrs?.fold)}`
         const line: PhrasingContent[] = [
           { type: 'html', value: title.length > 0 ? `${mark} ` : mark },
           ...title,

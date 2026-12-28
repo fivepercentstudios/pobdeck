@@ -1,31 +1,90 @@
-import { Clock, Pencil, Plus, Search, Settings2, type LucideIcon } from 'lucide-react'
-import { Boundary } from './boundary.js'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  History,
+  LayoutDashboard,
+  Palette as PaletteIcon,
+  Settings2,
+  Trash2,
+  Zap,
+} from 'lucide-react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react'
 import { todayIn } from '../shared/dates.js'
-import { Empty } from './empty.js'
 import { ErrorMessage } from './action.js'
-import { runCommand, SignedOutError, type DashboardData, type Settings, type Theme } from './api.js'
-import { AppearanceToggle, applyLook, CHOICES, saveAppearance } from './appearance.js'
+import {
+  runCommand,
+  SignedOutError,
+  type DashboardData,
+  type Settings,
+  type Theme,
+  type WaitingComment,
+} from './api.js'
+import { applyLook, CHOICES, saveAppearance } from './appearance.js'
+import { applyLanguage } from './apply-language.js'
+import { Boundary } from './boundary.js'
 import { isOwn, isQuiet, onAsked } from './changes.js'
-import { DashboardTabs } from './dashboard-tabs.js'
-import { Dashboard } from './dashboard.js'
+import { NameDialog } from './dashboard-dialogs.js'
+import { DashboardPage } from './dashboard-page.js'
 import { DeckContext } from './deck.js'
-import { HistoryDialog } from './history.js'
+import { Empty } from './empty.js'
+import { HistoryScreen } from './history-screen.js'
+import { fillNewDeck } from './examples.js'
+import { Icon } from './icons.js'
+import { t, type Message } from './language.js'
+import { isModuleOff, moduleTitle, resultTypes, screens, setModulesOff } from './modules.js'
 import { mount } from './mount.js'
-import { resultTypes, screens } from './modules.js'
+import { BottomBar, SideBar } from './navigation.js'
 import { NewVersion } from './new-version.js'
+import { paceAfter, TICK_MS } from './pace.js'
+import { PageHeader } from './page-header.js'
 import { Palette, type Destination, type Result } from './palette.js'
-import { SettingsDialog } from './settings-dialog.js'
+import { SettingsScreen } from './settings-screen.js'
 import { ThemeDialog } from './theme-dialog.js'
-import { useHash, useIsPhone } from './window.js'
 import { AddWidgetDialog } from './widget-dialogs.js'
+import { useHash, useIsPhone, onUse } from './window.js'
 
-const REFRESH_MS = 3000
+/** Pages that are not a module's. */
+const CORE_SCREENS: {
+  name: string
+  title: Message
+  component: ComponentType<{ path: string }>
+  fills?: boolean
+}[] = [
+  { name: 'history', title: 'History', component: HistoryScreen },
+  { name: 'settings', title: 'Settings', component: SettingsScreen },
+]
+const allScreens = [...screens, ...CORE_SCREENS]
+
+const NONE: DashboardData[] = []
+const NONE_WAITING: WaitingComment[] = []
 
 interface Overview {
+  examples: 'waiting' | 'here' | 'none'
   dashboards: DashboardData[]
+  waitingComments: WaitingComment[]
   settings: Settings
   theme: Theme
+}
+
+/** In place of the page of a module that is off, for old links and bookmarks. */
+function TurnedOff({ name }: { name: string }) {
+  return (
+    <>
+      <PageHeader title={moduleTitle(name)} />
+      <Empty title={t('{module} is turned off.', { module: moduleTitle(name) })}>
+        {t('What you had there is kept.')}{' '}
+        <a href="#/settings/general" className="deck-link">
+          {t('Turn it on in Settings')}
+        </a>
+      </Empty>
+    </>
+  )
 }
 
 function App() {
@@ -35,9 +94,7 @@ function App() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [signedOut, setSignedOut] = useState(false)
   const [editing, setEditing] = useState(false)
-  const [open, setOpen] = useState<'add' | 'history' | 'settings' | 'theme' | 'palette' | null>(
-    null,
-  )
+  const [open, setOpen] = useState<'add' | 'dashboard' | 'theme' | 'palette' | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   const [target, setTarget] = useState<string | null>(null)
   const settings = useRef<Settings | null>(null)
@@ -48,19 +105,31 @@ function App() {
   const loading = useRef<Promise<void>>(Promise.resolve())
   const waiting = useRef(0)
   const failed = useRef(false)
+  /** When somebody last used the page, or something on the deck changed. */
+  const busyAt = useRef(Date.now())
+  const askedAt = useRef(0)
 
   const load = useCallback(async () => {
+    askedAt.current = Date.now()
     try {
       // Every change is logged, so if there are no new entries then nothing has changed.
       const { ids } = await runCommand<{ ids: string[] }>('activity_newest')
       const fresh = ids.filter((id) => !seen.current?.has(id))
       if (fresh.some(isOwn)) behind.current = true
       if (!seen.current || !fresh.every(isOwn) || (behind.current && isQuiet())) {
-        const overview = await runCommand<Overview>('deck_overview')
+        let overview = await runCommand<Overview>('deck_overview')
+        if (overview.examples === 'waiting') {
+          await applyLanguage(overview.settings.language)
+          if (await fillNewDeck()) overview = await runCommand<Overview>('deck_overview')
+        }
+        // More often follows, such as while an agent builds a dashboard.
+        busyAt.current = Date.now()
         seen.current = new Set(ids)
         behind.current = false
         settings.current = overview.settings
         applyLook({ appearance: overview.settings.appearance, theme: overview.theme })
+        await applyLanguage(overview.settings.language)
+        setModulesOff(overview.settings.modulesOff)
         setDeck(overview)
         setRevision((value) => value + 1)
       } else if (failed.current) {
@@ -92,17 +161,39 @@ function App() {
     const refreshIfShown = () => {
       if (!document.hidden && waiting.current === 0) void refresh()
     }
-    const timer = setInterval(refreshIfShown, REFRESH_MS)
+    const refreshIfDue = () => {
+      const now = Date.now()
+      // Timers are not exact, so one that is due in a moment counts as due.
+      const due = askedAt.current + paceAfter(now - busyAt.current) - TICK_MS / 2
+      if (now >= due) refreshIfShown()
+    }
+    const stopWatching = onUse(() => (busyAt.current = Date.now()))
+    const timer = setInterval(refreshIfDue, TICK_MS)
     // An installed app is often opened from the background, so do not wait for the timer.
     document.addEventListener('visibilitychange', refreshIfShown)
     return () => {
       stopListening()
+      stopWatching()
       clearInterval(timer)
       document.removeEventListener('visibilitychange', refreshIfShown)
     }
   }, [refresh])
 
-  const context = useMemo(() => ({ revision, today, refresh }), [revision, today, refresh])
+  const saved = deck?.settings ?? null
+  const dashboards = deck?.dashboards ?? NONE
+  const waitingComments = deck?.waitingComments ?? NONE_WAITING
+  const context = useMemo(
+    () => ({
+      revision,
+      today,
+      refresh,
+      settings: saved,
+      dashboards,
+      waitingComments,
+      search: () => setOpen('palette'),
+    }),
+    [revision, today, refresh, saved, dashboards, waitingComments],
+  )
   const close = () => setOpen(null)
   const targetShown = useCallback(() => setTarget(null), [])
 
@@ -121,21 +212,30 @@ function App() {
   const hash = useHash()
   const phone = useIsPhone()
   const [, screenName, path = ''] = hash.split('/')
-  const screen = screens.find(({ name }) => name === screenName)
+  const screen = allScreens.find(({ name }) => name === screenName)
   const Screen = screen?.component
   const dashboard = screen
     ? undefined
     : (deck?.dashboards.find(({ id }) => id === hash) ?? deck?.dashboards[0])
 
+  const current = screen?.name ?? dashboard?.id ?? ''
+  // Each place starts at its top, unless something further down was asked for.
+  const arrived = useRef(current)
+  useEffect(() => {
+    if (arrived.current !== '' && arrived.current !== current && target === null)
+      window.scrollTo(0, 0)
+    arrived.current = current
+  }, [current, target])
+
   const name = deck?.settings.name
-  const place = screen?.title ?? dashboard?.name
+  const place = screen ? t(screen.title) : dashboard?.name
   useEffect(() => {
     if (name) document.title = place ? `${place} · ${name}` : name
   }, [name, place])
 
   function openResult(found: Result) {
     if (found.type === 'dashboard') window.location.hash = found.id
-    else if (found.type === 'theme') setOpen('theme')
+    else if (found.type === 'theme') window.location.hash = '/settings/look'
     else if (resultTypes[found.type]?.address) {
       window.location.hash = resultTypes[found.type]!.address!(found.id)
     } else if (found.type === 'widget') {
@@ -146,34 +246,42 @@ function App() {
     } else setResult(found)
   }
 
-  const page = (label: string, address: string): Destination => ({
+  const page = (label: string, address: string, icon: ReactNode): Destination => ({
     label,
+    icon,
     id: address,
     kind: 'Page',
     go: () => (window.location.hash = address),
   })
-  const action = (label: string, go: () => void): Destination => ({
+  const action = (label: string, go: () => void, icon: ReactNode = <Zap />): Destination => ({
+    icon,
     id: label,
     label,
     kind: 'Action',
     go,
   })
   const destinations = (deck: Overview): Destination[] => [
-    ...deck.dashboards.map(({ id, name }) => page(name, id)),
-    ...screens.map(({ name, title }) => page(title, `/${name}`)),
+    ...deck.dashboards.map(({ id, name, icon }) =>
+      page(name, id, icon ? <Icon name={icon} /> : <LayoutDashboard />),
+    ),
+    ...screens
+      .filter(({ name }) => !isModuleOff(name))
+      .map(({ name, title, icon: Drawing }) => page(t(title), `/${name}`, <Drawing />)),
     ...(dashboard
       ? [
-          action('Add widget', () => setOpen('add')),
-          action(editing ? 'Finish editing dashboard' : 'Edit dashboard', () =>
+          action(t('Add widget'), () => setOpen('add')),
+          action(t(editing ? 'Finish editing dashboard' : 'Edit dashboard'), () =>
             setEditing(!editing),
           ),
         ]
       : []),
-    action('History', () => setOpen('history')),
-    action('Settings', () => setOpen('settings')),
-    action('Theme', () => setOpen('theme')),
+    action(t('Add dashboard'), () => setOpen('dashboard')),
+    page(t('History'), '/history', <History />),
+    page(t('Trash'), '/history/trash', <Trash2 />),
+    page(t('Settings'), '/settings', <Settings2 />),
+    page(t('Theme'), '/settings/look', <PaletteIcon />),
     ...CHOICES.filter(([value]) => value !== deck.settings.appearance).map(([value, label]) =>
-      action(`Appearance: ${label}`, () => {
+      action(t('Appearance: {choice}', { choice: t(label) }), () => {
         saveAppearance(deck.settings, value).then(refresh, (failure: Error) =>
           setLoadError(failure.message),
         )
@@ -182,120 +290,67 @@ function App() {
   ]
   const ResultDialog = result && resultTypes[result.type]?.dialog
 
+  const content = useRef<HTMLElement>(null)
+  const navigation = deck && {
+    dashboards: deck.dashboards,
+    settings: deck.settings,
+    current,
+  }
+
   return (
     <DeckContext value={context}>
-      <main className="deck-app" data-wide={screen?.wide}>
-        <header className="deck-app-header flex flex-wrap items-center justify-between gap-4">
-          <h1 className="deck-page-title">{name}</h1>
-          {deck && (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className="pds-button pds-button-outline deck-header-button"
-                aria-keyshortcuts="Control+K Meta+K"
-                title="Search (Ctrl+K or ⌘K)"
-                onClick={() => setOpen('palette')}
-              >
-                <HeaderLabel icon={Search}>Search</HeaderLabel>
-              </button>
-              {/* Phones have this under Settings, to leave room for the page. */}
-              {!phone && <AppearanceToggle settings={deck.settings} refresh={refresh} />}
-              <button
-                type="button"
-                className="pds-button pds-button-outline deck-header-button"
-                title="History"
-                onClick={() => setOpen('history')}
-              >
-                <HeaderLabel icon={Clock}>History</HeaderLabel>
-              </button>
-              <button
-                type="button"
-                className="pds-button pds-button-outline deck-header-button"
-                title="Settings"
-                onClick={() => setOpen('settings')}
-              >
-                <HeaderLabel icon={Settings2}>Settings</HeaderLabel>
-              </button>
-              {dashboard && (
-                <button
-                  type="button"
-                  className={`pds-button pds-button-outline ${editing ? '' : 'deck-header-button'}`}
-                  title={editing ? undefined : 'Edit dashboard'}
-                  onClick={() => setEditing(!editing)}
-                >
-                  {editing ? 'Done' : <HeaderLabel icon={Pencil}>Edit dashboard</HeaderLabel>}
-                </button>
-              )}
-              {dashboard && editing && (
-                <button
-                  type="button"
-                  className="pds-button pds-button-outline"
-                  onClick={() => setOpen('theme')}
-                >
-                  Theme
-                </button>
-              )}
-              {dashboard && (
-                <button
-                  type="button"
-                  className="pds-button pds-button-primary deck-header-button"
-                  title="Add widget"
-                  onClick={() => setOpen('add')}
-                >
-                  <HeaderLabel icon={Plus}>Add widget</HeaderLabel>
-                </button>
-              )}
-            </div>
+      <button type="button" className="deck-skip" onClick={() => content.current?.focus()}>
+        {t('Skip to the page')}
+      </button>
+      <div className="deck-shell">
+        {navigation && !phone && (
+          <SideBar
+            {...navigation}
+            tight={screen?.fills === true}
+            onSearch={() => setOpen('palette')}
+          />
+        )}
+        <main ref={content} tabIndex={-1} className="deck-app" data-fills={screen?.fills}>
+          <ErrorMessage error={loadError} />
+          {signedOut && (
+            // An installed app has no reload button, and loading the page is what leads to sign-in.
+            <button
+              type="button"
+              className="pds-button pds-button-primary justify-self-start"
+              onClick={() => window.location.reload()}
+            >
+              {t('Sign in')}
+            </button>
           )}
-        </header>
-
-        <ErrorMessage error={loadError} />
-        {signedOut && (
-          // An installed app has no reload button, and loading the page is what leads to sign-in.
-          <button
-            type="button"
-            className="pds-button pds-button-primary justify-self-start"
-            onClick={() => window.location.reload()}
-          >
-            Sign in
-          </button>
-        )}
-        {deck && (
-          <DashboardTabs
-            dashboards={deck.dashboards}
-            current={dashboard}
-            screen={screen?.name}
-            editing={editing && !screen}
-          />
-        )}
-        {deck && Screen && (
-          <Boundary key={screen?.name}>
-            <Screen path={path} />
-          </Boundary>
-        )}
-        {dashboard?.widgets.length === 0 && (
-          <Empty title="This dashboard is empty">
-            Add a widget here, or ask an agent to build one. The address to give an agent is under
-            Settings.
-          </Empty>
-        )}
-        {deck && dashboard && (
-          <Dashboard
-            key={dashboard.id}
-            widgets={dashboard.widgets}
-            dashboards={deck.dashboards}
-            layout={phone ? 'phone' : 'desktop'}
-            editing={editing}
-            target={target}
-            onShown={targetShown}
-          />
-        )}
-      </main>
+          {deck && Screen && (
+            <Boundary key={screen?.name}>
+              {isModuleOff(screen?.name) ? (
+                <TurnedOff name={screen!.name} />
+              ) : (
+                <Screen path={path} />
+              )}
+            </Boundary>
+          )}
+          {deck && dashboard && (
+            <DashboardPage
+              dashboard={dashboard}
+              dashboards={deck.dashboards}
+              hasExamples={deck.examples === 'here'}
+              editing={editing}
+              setEditing={setEditing}
+              onAdd={() => setOpen('add')}
+              onTheme={() => setOpen('theme')}
+              target={target}
+              onShown={targetShown}
+            />
+          )}
+        </main>
+        {navigation && phone && <BottomBar {...navigation} />}
+      </div>
       <NewVersion />
-      {open === 'add' && dashboard && <AddWidgetDialog dashboard={dashboard.id} onClose={close} />}
+      {open === 'add' && dashboard && <AddWidgetDialog dashboard={dashboard} onClose={close} />}
+      {open === 'dashboard' && <NameDialog dashboard={undefined} onClose={close} />}
       {open === 'theme' && deck && <ThemeDialog settings={deck.settings} onClose={close} />}
-      {open === 'settings' && deck && <SettingsDialog settings={deck.settings} onClose={close} />}
-      {open === 'history' && <HistoryDialog onClose={close} />}
       {open === 'palette' && deck && (
         <Palette destinations={destinations(deck)} openResult={openResult} onClose={close} />
       )}
@@ -304,14 +359,4 @@ function App() {
   )
 }
 
-/** Words where there is room, and an icon with the same name on a phone. */
-function HeaderLabel({ icon: Icon, children }: { icon: LucideIcon; children: string }) {
-  return (
-    <>
-      <Icon aria-hidden="true" className="md:hidden" />
-      <span className="max-md:sr-only">{children}</span>
-    </>
-  )
-}
-
-mount(<App />)
+void mount(<App />)

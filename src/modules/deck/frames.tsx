@@ -1,12 +1,15 @@
-import { useSyncExternalStore } from 'react'
+import { t } from '../../app/language.js'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { Widget } from '../../app/api.js'
+import type { NamedValue } from '../../app/deck.js'
+import { useNamedValues } from '../../app/modules.js'
 import { embedAddress } from '../../shared/embed.js'
 
 export function EmbedWidget({ widget }: { widget: Widget<{ url: string }> }) {
   const { url } = widget.settings
   const address = new URL(embedAddress(url))
   if (address.origin === window.location.origin) {
-    return <p className="pds-hint">A deck cannot show itself.</p>
+    return <p className="pds-hint">{t('A deck cannot show itself.')}</p>
   }
   // YouTube refuses to play without knowing the site it is on. Other sites are not told.
   const needsReferrer = address.hostname === 'www.youtube-nocookie.com'
@@ -23,7 +26,7 @@ export function EmbedWidget({ widget }: { widget: Widget<{ url: string }> }) {
         loading="lazy"
       />
       <a className="pds-hint underline" href={url} target="_blank" rel="noopener noreferrer">
-        Open {new URL(url).host}
+        {t('Open {name}', { name: new URL(url).host })}
       </a>
     </div>
   )
@@ -60,12 +63,32 @@ function onThemeChange(notify: () => void) {
 }
 
 /** The Worker serves the HTML with a policy that blocks the network. See src/worker/frames.ts. */
-export function HtmlWidget({ widget }: { widget: Widget<{ html: string }> }) {
+export function HtmlWidget({
+  widget,
+}: {
+  widget: Widget<{ html: string; values?: NamedValue[] }>
+}) {
   const theme = useSyncExternalStore(onThemeChange, readTheme)
+  const frame = useRef<HTMLIFrameElement>(null)
+  // Only the values that the widget names, from connections that agents can read.
+  const data = JSON.stringify(useNamedValues(widget.settings.values ?? []))
+
+  useEffect(() => {
+    // The frame has no origin of its own to name here. Its policy keeps it on this one page.
+    const send = () => frame.current?.contentWindow?.postMessage({ deckData: data }, '*')
+    const answer = ({ source, data: message }: MessageEvent) => {
+      if (source === frame.current?.contentWindow && message === 'deck-ready') send()
+    }
+    window.addEventListener('message', answer)
+    send()
+    return () => window.removeEventListener('message', answer)
+  }, [data])
+
   return (
     <iframe
+      ref={frame}
       className="deck-frame"
-      title={widget.title || 'Custom HTML'}
+      title={widget.title || t('Custom HTML')}
       src={`/frames/${widget.id}?v=${widget.version}&${theme}`}
       sandbox="allow-scripts"
     />

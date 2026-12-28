@@ -1,19 +1,24 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { locale, t, type Message } from '../../app/language.js'
+import { ChevronLeft, ChevronRight, Layers, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { ErrorMessage } from '../../app/action.js'
-import { Agenda, AgendaEvent } from '../../app/agenda.js'
+import { Agenda } from '../../app/agenda.js'
 import { useDeck } from '../../app/deck.js'
-import { ViewLinks } from '../../app/filter-group.js'
+import { useHasPanel } from '../../app/detail-panel.js'
+import { ViewSegments } from '../../app/filter-group.js'
+import { PageHeader } from '../../app/page-header.js'
 import { dayPages } from '../../app/modules.js'
 import { LoadRecord } from '../../app/record.js'
 import { datePart } from '../../app/times.js'
 import { addDays, startOfWeek } from '../../shared/dates.js'
 import { EventDialog, FeedEventDialog, newEvent, type EventFields } from './event-dialog.js'
-import { daysFrom, onDay, toItem, useCalendar, type Feed, type Shown } from './events.js'
+import { toItem, useCalendar, type Feed, type Shown } from './events.js'
 import { FeedsDialog } from './feeds-dialog.js'
 import { Month, monthRange } from './month.js'
+import { CalendarChoices, DaySide, useHiddenCalendars } from './side.js'
+import { Week } from './week.js'
 
-const VIEWS = { month: 'Month', week: 'Week', agenda: 'Agenda' }
+const VIEWS = { month: 'Month', week: 'Week', agenda: 'Agenda' } satisfies Record<string, Message>
 type View = keyof typeof VIEWS
 const AGENDA_DAYS = 30
 
@@ -44,7 +49,10 @@ function nameOf(view: View, day: string) {
   if (view === 'month') return datePart(day, { month: 'long', year: 'numeric' })
   const { from, to } = rangeOf(view, day)
   const short = { day: 'numeric', month: 'short' } as const
-  return `${datePart(from, short)} to ${datePart(to, { ...short, year: 'numeric' })}`
+  return t('{start} to {end}|dates', {
+    start: datePart(from, short),
+    end: datePart(to, { ...short, year: 'numeric' }),
+  })
 }
 
 /** Opens an event from any list of them. */
@@ -103,138 +111,153 @@ export function CalendarScreen({ path }: { path: string }) {
   const [following, setFollowing] = useState(false)
   const feeds = data?.calendars ?? []
   const { open, dialog } = useEventDialog(feeds)
-  const events = data?.events ?? []
+  const hidden = useHiddenCalendars()
+  const events = (data?.events ?? []).filter(({ calendar }) => hidden.isShown(calendar))
   const failed = feeds.filter((feed) => feed.error !== null)
+  const hasSide = useHasPanel() && view === 'month'
+  const choices = <CalendarChoices feeds={feeds} {...hidden} />
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <ViewLinks
-          label="Calendar views"
-          current={view}
-          views={Object.entries(VIEWS).map(([name, label]) => ({
-            id: name,
-            label,
-            href: addressOf(name as View, day),
-          }))}
-        />
-        <button
-          type="button"
-          className="pds-button pds-button-outline"
-          onClick={() => setFollowing(true)}
-        >
-          Other calendars
-        </button>
-        <button
-          type="button"
-          className="pds-button pds-button-primary"
-          onClick={() => setAdding(day >= from && view !== 'month' ? day : inMonth(day, today))}
-        >
-          Add event
-        </button>
-      </div>
-      <ErrorMessage error={error} />
-      {failed.length > 0 && (
-        <p className="pds-alert pds-tone-warning" role="status">
-          {failed.map(({ name }) => name).join(' and ')} could not be checked, so what is shown may
-          be out of date. See Other calendars.
-        </p>
-      )}
-      <section className="pds-card pds-card-lg grid gap-4">
-        <header className="flex flex-wrap items-center gap-2">
-          <h2 className="pds-card-title grow" aria-live="polite">
-            {nameOf(view, day)}
-          </h2>
+      <PageHeader title={t('Calendar')} description={nameOf(view, day)}>
+        <div className="flex items-center gap-1">
           <a
-            className="pds-button pds-button-sm pds-icon-button"
-            aria-label="Earlier"
-            title="Earlier"
+            className="pds-button pds-icon-button"
+            aria-label={t('Earlier')}
+            title={t('Earlier')}
             href={addressOf(view, move(view, day, -1))}
           >
             <ChevronLeft aria-hidden="true" />
           </a>
-          <a className="pds-button pds-button-sm" href={addressOf(view, today)}>
-            Today
+          <a className="pds-button pds-button-outline" href={addressOf(view, today)}>
+            {t('Today')}
           </a>
           <a
-            className="pds-button pds-button-sm pds-icon-button"
-            aria-label="Later"
-            title="Later"
+            className="pds-button pds-icon-button"
+            aria-label={t('Later')}
+            title={t('Later')}
             href={addressOf(view, move(view, day, 1))}
           >
             <ChevronRight aria-hidden="true" />
           </a>
-          {view === 'agenda' &&
-            dayPages.map(({ label, address }) => (
-              <a
-                key={label}
-                className="pds-button pds-button-sm pds-button-outline"
-                href={address(day)}
-              >
-                {label}
-              </a>
-            ))}
-        </header>
-        {view === 'month' && <Month day={day} events={events} onOpen={open} />}
-        {view === 'week' && <Week from={from} events={events} onOpen={open} />}
-        {view === 'agenda' &&
-          (events.length > 0 ? (
+        </div>
+        <ViewSegments
+          label={t('Calendar views')}
+          current={view}
+          views={Object.entries<Message>(VIEWS).map(([name, label]) => ({
+            id: name,
+            label: t(label),
+            href: addressOf(name as View, day),
+          }))}
+        />
+        {!hasSide && (
+          <button
+            type="button"
+            className="pds-button pds-icon-button"
+            aria-label={t('Other calendars')}
+            title={t('Other calendars')}
+            onClick={() => setFollowing(true)}
+          >
+            <Layers aria-hidden="true" />
+          </button>
+        )}
+        <button
+          type="button"
+          className="pds-button pds-button-primary deck-add"
+          onClick={() => setAdding(day)}
+        >
+          <Plus aria-hidden="true" className="deck-button-icon" />
+          <span>{t('Add event')}</span>
+        </button>
+      </PageHeader>
+      <p className="sr-only" role="status">
+        {nameOf(view, day)}
+      </p>
+      <ErrorMessage error={error} />
+      {failed.length > 0 && (
+        <p className="pds-alert pds-tone-warning" role="status">
+          {t(
+            '{names} could not be checked, so what is shown may be out of date. See Other calendars.',
+            { names: new Intl.ListFormat(locale()).format(failed.map(({ name }) => name)) },
+          )}
+        </p>
+      )}
+      {data?.more && <p className="pds-hint">{t('There are more events than fit here.')}</p>}
+      {view === 'month' && (
+        <div className="deck-beside" data-panel={hasSide || undefined}>
+          <section className="pds-card deck-month-card" aria-label={nameOf(view, day)}>
+            <Month
+              day={day}
+              events={events}
+              onOpen={open}
+              {...(hasSide && {
+                chosen: day,
+                dayAddress: (date: string) => addressOf('month', date),
+              })}
+            />
+          </section>
+          {hasSide && (
+            <div className="deck-calendar-side">
+              <DaySide
+                day={day}
+                events={events}
+                feeds={feeds}
+                onOpen={open}
+                onAdd={() => setAdding(day)}
+              />
+              <section className="pds-card pds-card-lg grid gap-4">
+                <h2 className="pds-card-title">{t('Calendars')}</h2>
+                {choices}
+                <button
+                  type="button"
+                  className="pds-button pds-button-sm pds-button-outline justify-self-start"
+                  onClick={() => setFollowing(true)}
+                >
+                  {t('Other calendars')}
+                </button>
+              </section>
+            </div>
+          )}
+        </div>
+      )}
+      {view === 'week' && (
+        <section className="pds-card deck-week-card" aria-label={nameOf(view, day)}>
+          <Week from={from} events={events} timeZone={data?.timeZone} onOpen={open} />
+        </section>
+      )}
+      {view === 'agenda' && (
+        <section className="pds-card pds-card-lg grid gap-4" aria-label={nameOf(view, day)}>
+          {dayPages().map(({ label, address }) => (
+            <a
+              key={label}
+              className="pds-button pds-button-sm pds-button-outline justify-self-start"
+              href={address(day)}
+            >
+              {t(label)}
+            </a>
+          ))}
+          {events.length > 0 ? (
             <Agenda items={events.map((event) => toItem(event, from, feeds, open)).sort(byDay)} />
           ) : (
-            data && <p className="pds-hint">Nothing in these {AGENDA_DAYS} days.</p>
-          ))}
-        {data?.more && <p className="pds-hint">There are more events than fit here.</p>}
-      </section>
+            data && (
+              <p className="pds-hint">
+                {t('Nothing in these {count} days.', { count: AGENDA_DAYS })}
+              </p>
+            )
+          )}
+        </section>
+      )}
       {adding && <EventDialog start={newEvent(adding)} onClose={() => setAdding(null)} />}
-      {following && <FeedsDialog feeds={feeds} onClose={() => setFollowing(false)} />}
+      {following && (
+        <FeedsDialog
+          feeds={feeds}
+          choices={!hasSide && feeds.length > 0 && choices}
+          onClose={() => setFollowing(false)}
+        />
+      )}
       {dialog}
     </>
   )
 }
 
 const byDay = (a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date)
-const inMonth = (day: string, today: string) =>
-  today.startsWith(day.slice(0, 7)) ? today : `${day.slice(0, 7)}-01`
-
-function Week({
-  from,
-  events,
-  onOpen,
-}: {
-  from: string
-  events: Shown[]
-  onOpen: (event: Shown) => void
-}) {
-  const { today } = useDeck()
-  return (
-    <ol className="deck-week">
-      {daysFrom(from, 7).map((date) => {
-        const items = onDay(events, date)
-        return (
-          <li key={date} data-today={date === today || undefined}>
-            <h3 className="pds-label">
-              {datePart(date, { weekday: 'short', day: 'numeric' })}
-              {date === today && <span className="sr-only"> (today)</span>}
-            </h3>
-            {dayPages.map(({ label, address }) => (
-              <a
-                key={label}
-                className="deck-link deck-day-page"
-                href={address(date)}
-                aria-label={`${label}, ${datePart(date, { weekday: 'long', day: 'numeric', month: 'long' })}`}
-              >
-                {label}
-              </a>
-            ))}
-            <ul className="deck-week-events">
-              {items.map((event) => {
-                const { key, ...item } = toItem(event, date, [], onOpen)
-                return <AgendaEvent key={key} {...item} />
-              })}
-            </ul>
-          </li>
-        )
-      })}
-    </ol>
-  )
-}

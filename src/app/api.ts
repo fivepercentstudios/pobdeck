@@ -1,8 +1,10 @@
+import type { ModuleName, PageChoice } from '../shared/pages.js'
 import type { LabelColour } from '../shared/colours.js'
 import type { Box } from '../shared/grid.js'
-import type { IconName } from '../shared/icons.js'
 import type { Height, Style } from '../shared/look.js'
+import type { LanguageSetting } from '../shared/language.js'
 import type { Colours, Corners } from '../shared/theme.js'
+import { t, translate } from './language.js'
 
 export interface Actor {
   name: string
@@ -16,7 +18,21 @@ export interface Settings {
   theme: string
   timeZone: string
   dayStart: number
+  language: LanguageSetting
+  pages: PageChoice[]
+  modulesOff: ModuleName[]
+  /** Ids of those the owner has placed. The deck's list is already in order. */
+  dashboardOrder: string[]
+  /** Whether items have comments. */
+  comments: boolean
   version: number
+}
+/** A comment that waits for an agent. */
+export interface WaitingComment {
+  id: string
+  type: string
+  /** The id of what it is about. */
+  item: string
 }
 export interface Theme {
   id: string
@@ -30,6 +46,7 @@ export interface Theme {
 export interface DashboardInfo {
   id: string
   name: string
+  icon?: string
   version: number
 }
 export interface DashboardData extends DashboardInfo {
@@ -45,7 +62,7 @@ export interface Widget<Values = Record<string, unknown>> {
   phone: Box
   height: Height
   style: Style
-  icon?: IconName
+  icon?: string
   colour?: LabelColour
   version: number
 }
@@ -62,6 +79,8 @@ export interface FieldSchema {
   optionsFrom?: { command: string; list: string }
   /** `markdown`, or a module's own input for this value, by its name in `editors`. */
   editor?: string
+  /** Shown only while another setting beside it is one of these. */
+  when?: { field: string; is: string[] }
   format?: string
   minLength?: number
   maxLength?: number
@@ -76,6 +95,8 @@ export interface WidgetType {
   type: string
   title: string
   description: string
+  defaultSize: { w: number; h: number }
+  defaultStyle: Style
   canFit: boolean
   settings: FieldSchema
 }
@@ -116,7 +137,7 @@ export class CommandFailure extends Error {
 }
 export class SignedOutError extends CommandFailure {
   constructor() {
-    super('signed_out', 'Your sign-in has run out. Sign in again to carry on.')
+    super('signed_out', t('Your sign-in has run out. Sign in again to carry on.'))
   }
 }
 
@@ -138,14 +159,15 @@ export async function runCommand<Result>(
     // Access can answer with a redirect to its sign-in page, which a script cannot follow.
     redirect: 'manual',
   }).catch(() => {
-    throw new CommandFailure('offline', 'The deck could not be reached. Check your connection.')
+    throw new CommandFailure('offline', t('The deck could not be reached. Check your connection.'))
   })
   if (response.status === 401 || response.type === 'opaqueredirect') throw new SignedOutError()
   const answer = await response.json().catch(() => null)
   if (!response.ok || answer === null) {
+    const { code = 'other', message, template = message, values } = answer?.error ?? {}
     throw new CommandFailure(
-      answer?.error?.code ?? 'other',
-      answer?.error?.message ?? 'The deck did not respond. Try again.',
+      code,
+      template ? translate(template, values) : t('The deck did not respond. Try again.'),
     )
   }
   return answer as Result

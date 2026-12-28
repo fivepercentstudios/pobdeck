@@ -17,7 +17,7 @@ async function inputs(): Promise<Record<string, object>> {
   await ok('theme_edit', { action: 'add', name: 'Plain' }).catch(() => undefined)
   return {
     record_read: { type: 'note', id: note.id },
-    activity_get: { id: activityId },
+    activity_list: { id: activityId },
     search: { query: 'bread' },
     calendar_list: { from: '2026-07-01', to: '2026-07-02' },
   }
@@ -133,6 +133,10 @@ describe('the number of queries', () => {
 
   it('stays within it for the page and for search', async () => {
     await inputs()
+    await ok('settings_update', { version: 2, comments: true })
+    const { tasks } = await ok<{ tasks: { id: string }[] }>('tasks_list', {})
+    const about = { type: 'task', id: tasks[0]!.id }
+    await ok('comment_edit', { action: 'add', ...about, text: 'Which flour?' })
     expect((await counted('deck_overview', {})).queries).toBeLessThanOrEqual(50)
     expect((await counted('search', { query: 'bread' })).queries).toBeLessThanOrEqual(50)
     expect((await counted('activity_newest', {})).queries).toBeLessThanOrEqual(5)
@@ -155,12 +159,13 @@ describe('undo and restore', () => {
     const added = await ok<{ activityId: string }>('dashboard_edit', { action: 'add', name: 'B' })
     await ok('dashboard_edit', { action: 'delete', id: 'home', version: 1 })
     await refused('undo', { activityId: added.activityId }, 409, /./)
-    const column = await ok<{ activityId: string }>('task_column_edit', {
+    const column = await ok<{ activityId: string }>('task_board_edit', {
+      kind: 'column',
       action: 'add',
       name: 'New',
     })
     for (const id of ['todo', 'doing']) {
-      await ok('task_column_edit', { action: 'delete', id, version: 1 })
+      await ok('task_board_edit', { kind: 'column', action: 'delete', id, version: 1 })
     }
     await refused('undo', { activityId: column.activityId }, 409, /./)
     await ok('tasks_add', { tasks: [{ title: 'Still somewhere to go' }] })
@@ -188,7 +193,7 @@ it('reads history from before a setting was added', async () => {
     `UPDATE changes SET after = json_remove(after, '$.data.name') WHERE record_type = 'settings'`,
   ).run()
   await ok('activity_list', {})
-  await ok('activity_get', { id: activityId })
+  await ok('activity_list', { id: activityId })
 })
 
 it('finds words that start with an accented capital, however they are typed', async () => {

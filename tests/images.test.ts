@@ -145,3 +145,12 @@ it('knows each kind of image by its content', () => {
   expect(type('\0\0\0\x1cftypavif')).toBe('image/avif')
   expect(() => type('')).toThrow()
 })
+
+it('stops when the trash is full, because it keeps the files', async () => {
+  await testEnv.DB.prepare(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000)
+     INSERT INTO images (id, data, version, created_at, created_by, updated_at, updated_by, deleted_at)
+     SELECT 'old-' || i, '{"name":"x","alt":"","type":"image/png","bytes":1}', 1, '2026-01-01', '{"via":"ui"}', '2026-01-01', '{"via":"ui"}', '2026-01-01' FROM n`,
+  ).run()
+  await refused('image_edit', { action: 'add', name: 'Sky', data }, 409, /trash/)
+})

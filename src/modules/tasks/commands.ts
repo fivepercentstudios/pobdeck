@@ -1,3 +1,4 @@
+import { counted } from '../../worker/commands/text.js'
 import { DONE, MAX_OPEN } from './limits.js'
 import { z } from 'zod'
 import { MARKDOWN } from '../../shared/markdown.js'
@@ -270,7 +271,7 @@ class Workbench {
   save(draft: Draft): Map<string, StoredTask> {
     const open = [...this.#tasks.values()].filter(({ data }) => data.column !== DONE)
     if (open.length > MAX_OPEN) {
-      throw new CommandError('conflict', `A deck holds up to ${MAX_OPEN} open tasks.`)
+      throw new CommandError('conflict', 'A deck holds up to {max} open tasks.', { max: MAX_OPEN })
     }
     return new Map(
       [...this.#changed].map((taskId) => {
@@ -286,9 +287,6 @@ class Workbench {
     )
   }
 }
-
-const plural = (count: number, verb: string) =>
-  count === 1 ? `${verb} a task` : `${verb} ${count} tasks`
 
 export const tasksAdd = defineWrite({
   name: 'tasks_add',
@@ -333,7 +331,7 @@ export const tasksAdd = defineWrite({
     })
     const saved = bench.save(draft)
     return {
-      summary: plural(tasks.length, 'Added'),
+      summary: counted(tasks.length, 'Added a task', 'Added {count} tasks'),
       result: { tasks: ids.map((taskId) => toTask(bench.board, saved.get(taskId)!)) },
     }
   },
@@ -413,9 +411,11 @@ export const tasksUpdate = defineWrite({
     const saved = bench.save(draft)
     const show = (taskId: string) => toTask(bench.board, saved.get(taskId)!)
     const completed = changes.length === 1 && saved.get(changes[0]!.id)!.data.column === DONE
-    const verb = completed && records[0]!.data.column !== DONE ? 'Completed' : 'Changed'
+    const isCompleted = completed && records[0]!.data.column !== DONE
     return {
-      summary: plural(changes.length, verb),
+      summary: isCompleted
+        ? 'Completed a task'
+        : counted(changes.length, 'Changed a task', 'Changed {count} tasks'),
       result: { tasks: changes.map((change) => show(change.id)), created: created.map(show) },
     }
   },
@@ -472,7 +472,7 @@ export const tasksDelete = defineWrite({
       draft.trash(taskType, record, unique[index]!.version)
     }
     return {
-      summary: plural(unique.length, 'Deleted'),
+      summary: counted(unique.length, 'Deleted a task', 'Deleted {count} tasks'),
       result: { ids: unique.map((task) => task.id) },
     }
   },

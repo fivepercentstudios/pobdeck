@@ -29,7 +29,9 @@ export const trashErase = definePageOnly({
       groups.map(async ({ type, ids }) => {
         const records = await findRecords(db, type, ids)
         if (records.some(({ deletedAt }) => deletedAt === null)) {
-          throw new CommandError('conflict', `This ${type.name} is not in the trash.`)
+          throw new CommandError('conflict', 'This {type} is not in the trash.', {
+            type: type.name,
+          })
         }
       }),
     )
@@ -61,20 +63,16 @@ export const trashErase = definePageOnly({
       ...groups.flatMap(({ type, ids }) => {
         const list = JSON.stringify(ids)
         const contents = recordTypes.flatMap((child) =>
-          child.belongsTo?.type === type.name
-            ? erase(db, child.name, child.table, child.belongsTo.id, list)
+          child.belongsTo?.types.includes(type.name)
+            ? erase(db, child.name, child.table, child.belongsTo.id(type.name), list)
             : [],
         )
-        const companion = type.companion
-          ? [
-              db
-                .prepare(
-                  `DELETE FROM ${type.companion} WHERE record_id IN (SELECT value FROM json_each(?1))`,
-                )
-                .bind(list),
-            ]
-          : []
-        return [...contents, ...companion, ...erase(db, type.name, type.table, 'id', list)]
+        const companions = (type.companions ?? []).map((table) =>
+          db
+            .prepare(`DELETE FROM ${table} WHERE record_id IN (SELECT value FROM json_each(?1))`)
+            .bind(list),
+        )
+        return [...contents, ...companions, ...erase(db, type.name, type.table, 'id', list)]
       }),
     ]
     try {

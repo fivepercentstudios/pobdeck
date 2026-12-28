@@ -5,6 +5,7 @@ import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import { TextSelection } from '@tiptap/pm/state'
 import { StarterKit } from '@tiptap/starter-kit'
+import { asFold, asKind } from '../../shared/callouts.js'
 import { pictureId } from '../../shared/pictures.js'
 
 /** Something the editor cannot change, such as a footnote. It can be moved or deleted. */
@@ -77,12 +78,12 @@ const Callout = Node.create({
   addAttributes: () => ({
     kind: {
       default: 'note',
-      parseHTML: (element: Attributed) => element.getAttribute('data-callout'),
+      parseHTML: (element: Attributed) => asKind(element.getAttribute('data-callout')),
       renderHTML: ({ kind }: Record<string, unknown>) => ({ 'data-callout': kind }),
     },
     fold: {
       default: '',
-      parseHTML: (element: Attributed) => element.getAttribute('data-fold') ?? '',
+      parseHTML: (element: Attributed) => asFold(element.getAttribute('data-fold')),
       renderHTML: ({ fold }: Record<string, unknown>) => ({ 'data-fold': fold }),
     },
   }),

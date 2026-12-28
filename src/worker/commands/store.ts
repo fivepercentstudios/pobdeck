@@ -8,6 +8,12 @@ export const actorSchema = z.object({
   client: z.string().nullable(),
 })
 
+/** Who made a change. What the deck set up itself was logged under the project's first name. */
+export function readActor(logged: unknown): z.infer<typeof actorSchema> {
+  const actor = actorSchema.parse(logged)
+  return actor.name === 'POBdeck' ? { ...actor, name: 'BotDeck' } : actor
+}
+
 /** The fields every record has. Commands add the record's own data. */
 export const recordFields = {
   id: z.string(),
@@ -32,18 +38,29 @@ export interface RecordType<Data extends object = object> {
   visible?: string
   /** Starts of the JSON paths of text that is not content, such as ids. Search ignores it. */
   notSearched?: string[]
-  /** What it is part of, and SQL for that record's id. Deleting that for good deletes this too. */
-  belongsTo?: { type: string; id: string; of(data: Data): string }
+  /**
+   * The kinds of record it can be part of, and SQL for the id of the one it is in, if that is of the
+   * kind given. Deleting that for good deletes this too.
+   */
+  belongsTo?: { types: string[]; id: (type: string) => string; of(data: Data): string }
+  /** True if the owner and agents can comment on it. */
+  commentable?: boolean
   /** True if each record has a file, saved with `attach`. Deleting it for good deletes the file. */
   hasFile?: boolean
-  /** A table with more about each record, by `record_id`, that history must not keep. */
-  companion?: string
+  /** Tables with more about each record, by `record_id`, that history must not keep. */
+  companions?: string[]
   /** True if they can be inside one another, by the id in `data.parent`. */
   nested?: boolean
   /** True if it only supports other records, so nobody would look for it in the trash. */
   unlisted?: boolean
   /** True if agents cannot change it, even by undoing or restoring. */
   ownerOnly?: boolean
+  /** True if agents cannot read it as a record either. */
+  pageOnly?: boolean
+  /** Refuses a change that only the owner may make, even by undoing or restoring. */
+  checkAgent?(before: StoredRecord<Data> | null, after: StoredRecord<Data>): void
+  /** What undoing a change goes back to, if some of it must stay as it is now. */
+  undone?(now: Data, before: Data): Data
   /** Refuses to bring these back, all in one change, if they have nowhere to go. */
   checkRestore?(db: D1Database, back: StoredRecord<Data>[]): Promise<void>
   /** Refuses to move these live records to the trash, all in one change, if some must stay. */
@@ -102,7 +119,8 @@ export async function findRecord<Data extends object>(
   id: string,
 ): Promise<StoredRecord<Data>> {
   const row = await db.prepare(`SELECT * FROM ${type.table} WHERE id = ?1`).bind(id).first<Row>()
-  if (!row) throw new CommandError('not_found', `There is no ${type.name} with this id.`)
+  if (!row)
+    throw new CommandError('not_found', 'There is no {type} with this id.', { type: type.name })
   return fromRow(type, row)
 }
 
@@ -128,7 +146,11 @@ export async function findRecords<Data extends object>(
   const found = await findExisting(db, type, ids)
   return ids.map((id) => {
     const record = found.get(id)
-    if (!record) throw new CommandError('not_found', `There is no ${type.name} with the id ${id}.`)
+    if (!record)
+      throw new CommandError('not_found', 'There is no {type} with the id {id}.', {
+        type: type.name,
+        id,
+      })
     return record
   })
 }
@@ -232,7 +254,7 @@ export async function exportRecords(db: D1Database, type: RecordType, after: num
     .prepare(`SELECT * FROM ${type.table} WHERE seq > ?1 ORDER BY seq LIMIT ?2`)
     .bind(after, EXPORT_PAGE)
     .all<Row & { seq: number }>()
-  const by = (actor: string) => actorSchema.parse(JSON.parse(actor))
+  const by = (actor: string) => readActor(JSON.parse(actor))
   return {
     records: results.map((row) => ({
       id: row.id,
@@ -292,7 +314,8 @@ export async function checkNesting(db: D1Database, type: RecordType, placed: Sto
       if (seen.has(at)) {
         throw new CommandError(
           'conflict',
-          `That would put a ${type.name} inside itself, because others have moved since.`,
+          'That would put a {type} inside itself, because others have moved since.',
+          { type: type.name },
         )
       }
       seen.add(at)
@@ -344,6 +367,22 @@ export class Draft {
     private readonly actor: Actor,
     private readonly now: string,
   ) {}
+
+  /** True for a change made on the page. */
+  get byOwner(): boolean {
+    return this.actor.via === 'ui'
+  }
+
+  /** The items this takes out of the trash. */
+  get broughtBack(): { type: string; id: string }[] {
+    return this.#changes
+      .filter(({ before, after }) => before !== null && before.deletedAt && !after.deletedAt)
+      .map(({ type, after }) => ({ type: type.name, id: after.id }))
+  }
+
+  has(type: { name: string }, id: string): boolean {
+    return this.#changes.some((change) => change.type.name === type.name && change.after.id === id)
+  }
 
   get isEmpty(): boolean {
     return this.#changes.length === 0
@@ -418,6 +457,8 @@ export class Draft {
       /** True if this was saved while someone types. See `findSitting`. */
       sitting?: boolean | undefined
     },
+    /** Saved together with the changes, for tables that have no history. */
+    others: D1PreparedStatement[] = [],
   ): Promise<string> {
     if (this.#changes.length === 0) throw new Error(`${activity.command} changed nothing`)
     const activityId = crypto.randomUUID()
@@ -455,6 +496,7 @@ export class Draft {
             db.prepare('DELETE FROM activity WHERE id = ?1').bind(joined.id),
           ]
         : []),
+      ...others,
     ]
     try {
       // Files go first, so that a record never points at a file that is not there.
@@ -500,6 +542,7 @@ export class Draft {
     if (type.ownerOnly && this.actor.via !== 'ui') {
       throw new CommandError('conflict', 'Only the owner can change this, on the page.')
     }
+    if (this.actor.via !== 'ui') type.checkAgent?.(before, after)
     this.#changes.push({ type: type as unknown as RecordType, before, after })
     return after
   }
@@ -507,7 +550,9 @@ export class Draft {
   /** Refuses a record that is in the trash or has changed since the caller read it. */
   check(type: { name: string }, record: StoredRecord, expectedVersion: number) {
     if (record.deletedAt !== null) {
-      throw new CommandError('conflict', `This ${type.name} is in the trash. Restore it first.`)
+      throw new CommandError('conflict', 'This {type} is in the trash. Restore it first.', {
+        type: type.name,
+      })
     }
     if (record.version !== expectedVersion) throw changedSinceRead(record.version)
   }
@@ -520,11 +565,16 @@ export const noFileStorage = () =>
   )
 
 function changedSinceRead(version?: number): CommandError {
-  const now = version === undefined ? '' : ` It is now at version ${version}.`
-  return new CommandError(
-    'conflict',
-    `This has changed since you read it, so nothing was saved.${now} Read the latest version, then try again.`,
-  )
+  return version === undefined
+    ? new CommandError(
+        'conflict',
+        'This has changed since you read it, so nothing was saved. Read the latest version, then try again.',
+      )
+    : new CommandError(
+        'conflict',
+        'This has changed since you read it, so nothing was saved. It is now at version {version}. Read the latest version, then try again.',
+        { version },
+      )
 }
 
 const snapshot = ({ data, deletedAt }: StoredRecord): string =>

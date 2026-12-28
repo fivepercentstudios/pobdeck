@@ -1,3 +1,4 @@
+import { t } from '../../app/language.js'
 import { X } from 'lucide-react'
 import { useId, useState } from 'react'
 import { ErrorMessage, useAction } from '../../app/action.js'
@@ -42,7 +43,7 @@ export function NoteTags({
   }
   return (
     <div className="deck-note-tags">
-      <ul className="contents" aria-label="Tags">
+      <ul className="contents" aria-label={t('Tags')}>
         {shown.map((path) => {
           const tag = all.find((one) => one.path === path)
           return (
@@ -52,7 +53,7 @@ export function NoteTags({
               </ColourLabel>
               <button
                 type="button"
-                aria-label={`Remove the tag ${path}`}
+                aria-label={t('Remove the tag {name}', { name: path })}
                 disabled={busy}
                 onClick={() =>
                   void change(
@@ -98,8 +99,9 @@ export function TagBox({
     <>
       <input
         className="deck-tag-input"
-        aria-label="Add a tag"
-        placeholder="Add a tag"
+        aria-label={t('Add a tag')}
+        placeholder={t('Add a tag')}
+        size={t('Add a tag').length}
         list={list}
         maxLength={200}
         value={text}

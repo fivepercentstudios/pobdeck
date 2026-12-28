@@ -1,5 +1,6 @@
 import { anyRecord } from '../modules.js'
 import { modules } from '../registry.js'
+import { commentType } from './comments.js'
 import { dashboardType } from './dashboards.js'
 import { CommandError } from './errors.js'
 import { agentEmailType, settingsType } from './settings.js'
@@ -14,11 +15,13 @@ export const recordTypes: readonly RecordType[] = [
   anyRecord(dashboardType),
   anyRecord(widgetType),
   anyRecord(themeType),
+  anyRecord(commentType),
   ...modules.flatMap((module) => module.recordTypes ?? []),
 ]
 
 export function recordType(name: string): RecordType {
   const type = recordTypes.find((candidate) => candidate.name === name)
-  if (!type) throw new CommandError('not_found', `This deck no longer has a module for ${name}.`)
+  if (!type)
+    throw new CommandError('not_found', 'This deck no longer has a module for {name}.', { name })
   return type
 }

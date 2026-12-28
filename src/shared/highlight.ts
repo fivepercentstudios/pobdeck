@@ -64,12 +64,15 @@ const tokenize: Tokenizer = function (effects, ok, nok) {
 const resolve: Resolver = (events, context) => {
   const isEnd = (event: Event, side: 'enter' | 'exit') =>
     event[0] === side && event[1].type === 'highlightSequenceTemporary'
+  // Where those that can open are, so that none is looked for twice.
+  const opened: number[] = []
   for (let close = 0; close < events.length; close++) {
     const end = events[close]![1]
+    if (isEnd(events[close]!, 'exit') && end._open) opened.push(close)
     if (!isEnd(events[close]!, 'enter') || !end._close) continue
-    for (let open = close - 1; open >= 0; open--) {
+    const open = opened.pop()
+    if (open !== undefined) {
       const start = events[open]![1]
-      if (!isEnd(events[open]!, 'exit') || !start._open) continue
       start.type = 'highlightSequence'
       end.type = 'highlightSequence'
       const whole: Token = {
@@ -96,7 +99,6 @@ const resolve: Resolver = (events, context) => {
       ]
       splice(events, open - 1, close - open + 3, next)
       close = open + next.length - 2
-      break
     }
   }
   for (const [, token] of events) {

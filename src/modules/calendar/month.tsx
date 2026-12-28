@@ -1,3 +1,4 @@
+import { plural } from '../../app/language.js'
 import { useDeck } from '../../app/deck.js'
 import { datePart, describeTime } from '../../app/times.js'
 import { addDays, startOfWeek } from '../../shared/dates.js'
@@ -16,12 +17,17 @@ export function Month({
   day,
   events,
   small = false,
+  chosen,
+  dayAddress = (date) => `#/calendar/agenda-${date}`,
   onOpen,
 }: {
   /** Any day in the month. */
   day: string
   events: Shown[]
   small?: boolean
+  /** The day shown beside it. */
+  chosen?: string | undefined
+  dayAddress?: (date: string) => string
   onOpen?: (event: Shown) => void
 }) {
   const { today } = useDeck()
@@ -40,15 +46,16 @@ export function Month({
         {days.map((date) => {
           const found = onDay(events, date)
           const label = datePart(date, { weekday: 'long', day: 'numeric', month: 'long' })
-          const count = found.length === 1 ? '1 event' : `${found.length} events`
+          const count = plural(found.length, '1 event', '{count} events')
           return (
             <li
               key={date}
               data-other={!date.startsWith(month) || undefined}
               data-today={date === today || undefined}
+              data-chosen={date === chosen || undefined}
             >
               <a
-                href={`#/calendar/agenda-${date}`}
+                href={dayAddress(date)}
                 aria-label={found.length > 0 ? `${label}, ${count}` : label}
                 aria-current={date === today ? 'date' : undefined}
               >
@@ -73,7 +80,9 @@ export function Month({
                   ))}
                   {found.length > SHOWN + 1 && (
                     <li>
-                      <a href={`#/calendar/agenda-${date}`}>{found.length - SHOWN} more</a>
+                      <a href={dayAddress(date)}>
+                        {plural(found.length - SHOWN, '{count} more', '{count} more')}
+                      </a>
                     </li>
                   )}
                 </ul>

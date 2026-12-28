@@ -40,13 +40,18 @@ import {
   Tag,
   Target,
   Trophy,
+  Icon as LucideDrawing,
   Users,
   Utensils,
+  type IconNode,
   type LucideIcon,
 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import drawings from 'virtual:icon-drawings'
 import type { LabelColour } from '../shared/colours.js'
+import { partOf } from '../shared/icon-parts.js'
 import type { IconName } from '../shared/icons.js'
+import { isCommonIcon } from '../shared/page-icons.js'
 
 const ICONS: Record<IconName, LucideIcon> = {
   home: House,
@@ -94,8 +99,46 @@ const ICONS: Record<IconName, LucideIcon> = {
   tag: Tag,
 }
 
+/** Whether the deck already shows this one of Lucide's under a name of its own. */
+const ownDrawings = new Set(
+  Object.values(ICONS).map(({ displayName }) => displayName?.toLowerCase()),
+)
+export const isCommonDrawing = (lucideName: string) =>
+  ownDrawings.has(lucideName.replaceAll('-', ''))
+
+const loaded = new Map<string, IconNode>()
+async function loadPart(part: number) {
+  const { default: found } = await drawings[part]!()
+  for (const [name, shapes] of Object.entries(found)) {
+    if (loaded.has(name)) continue
+    loaded.set(
+      name,
+      shapes.map(([tag, attributes], index) => [tag, { ...attributes, key: String(index) }]),
+    )
+  }
+}
+
+/** Any of Lucide's icons. Its place is kept while the drawing loads. */
+function LoadedIcon({ name }: { name: string }) {
+  const [drawing, setDrawing] = useState(() => loaded.get(name))
+  useEffect(() => {
+    if (drawing) return
+    let gone = false
+    // Without a connection there is only a space, and the words beside it still say what it means.
+    loadPart(partOf(name)).then(
+      () => !gone && setDrawing(loaded.get(name)),
+      () => {},
+    )
+    return () => {
+      gone = true
+    }
+  }, [name, drawing])
+  return <LucideDrawing iconNode={drawing ?? []} className="deck-icon" aria-hidden="true" />
+}
+
 /** Decoration only. The words beside it say what it means. */
-export function Icon({ name }: { name: IconName }) {
+export function Icon({ name }: { name: string }) {
+  if (!isCommonIcon(name)) return <LoadedIcon key={name} name={name} />
   const Drawing = ICONS[name]
   return <Drawing className="deck-icon" aria-hidden="true" />
 }
@@ -119,7 +162,7 @@ export function Pill({
   children,
 }: {
   colour: LabelColour
-  icon?: IconName
+  icon?: string
   children: ReactNode
 }) {
   return (
@@ -139,7 +182,7 @@ export function Heading({
   children,
 }: {
   level?: 2 | 3
-  icon?: IconName | undefined
+  icon?: string | undefined
   colour?: LabelColour | undefined
   count?: number | undefined
   children: ReactNode

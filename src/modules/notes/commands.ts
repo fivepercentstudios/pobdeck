@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { MARKDOWN } from '../../shared/markdown.js'
-import { isPageIcon, MAX_PAGE_ICON, PAGE_ICON } from '../../shared/page-icons.js'
+import { PAGE_ICON } from '../../shared/page-icons.js'
+import { pageIcon } from '../../worker/commands/icons.js'
 import { defineRead, defineWrite } from '../../worker/commands/define.js'
 import { CommandError } from '../../worker/commands/errors.js'
 import { orNull } from '../../worker/commands/nullable.js'
@@ -18,6 +19,7 @@ import { excerpt } from '../../worker/commands/text.js'
 import { anyRecord } from '../../worker/modules.js'
 import { blocksOf, editBlocks } from './blocks.js'
 import { dailyId, fillIn, longDate } from './daily.js'
+import { readFile } from './files.js'
 import { MAX_TEXT, MAX_TITLE, MAX_TAGS_EACH } from './limits.js'
 import {
   checkParent,
@@ -43,23 +45,20 @@ const fields = {
     .trim()
     .max(MAX_TEXT)
     .describe(
-      `The note. ${MARKDOWN} Link to another note with [its title](#/notes/its-id), and to a dashboard with [its name](#its-id).`,
+      `The note. ${MARKDOWN} Link to another note with [its title](#/notes/its-id), and to a dashboard with [its name](#its-id). Add /display to a note's address to show it alone on one screen, such as a recipe in the kitchen.`,
     ),
   title: z
     .string()
     .trim()
     .max(MAX_TITLE)
-    .describe('Shown above the text. Leave out for a quick note.'),
+    .describe(
+      'Shown above the text, so do not repeat it there. Leave out for a quick note. If a new note has none and its text starts with a # heading, that becomes the title.',
+    ),
   parent: orNull(z.string().max(100)).describe(
     'The id of the note this is a page inside, or null.',
   ),
-  icon: z
-    .string()
-    .trim()
-    .max(MAX_PAGE_ICON)
-    .refine(isPageIcon, 'Use one emoji or the name of a built-in icon.')
-    .describe(PAGE_ICON),
-  cover: orNull(z.string().max(100)).describe(
+  icon: pageIcon.describe(PAGE_ICON),
+  cover: orNull(z.string().regex(/^[\w-]{1,100}$/, 'Use an id from images_list.')).describe(
     'An image id from images_list, shown across the top, or null.',
   ),
   tags: z
@@ -169,21 +168,28 @@ export async function readNotes(
 
 /** Every tag, with how many notes have it. */
 function listTags(tags: Tags, pages: Page[]): z.infer<typeof tagSchema>[] {
+  // A note with a tag counts for those that the tag is inside too, and once for each.
+  const counts = new Map<string, number>()
+  for (const page of pages) {
+    if (page.archived || page.template !== 'none') continue
+    const found = new Set<string>()
+    for (const path of page.tags) {
+      for (let end = path.length; end > 0; end = path.lastIndexOf('/', end - 1)) {
+        found.add(path.slice(0, end))
+      }
+    }
+    for (const path of found) counts.set(path, (counts.get(path) ?? 0) + 1)
+  }
   return tags.all
     .map(({ id, data }) => {
-      const within = tags.pathsOf([...tags.within(id)])
+      const path = tags.pathOf(id)
       return {
         id,
-        path: tags.pathOf(id),
+        path,
         name: data.name,
         colour: data.colour,
         parent: tags.live(data.parent),
-        count: pages.filter(
-          (page) =>
-            !page.archived &&
-            page.template === 'none' &&
-            page.tags.some((path) => within.includes(path)),
-        ).length,
+        count: counts.get(path) ?? 0,
       }
     })
     .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }))
@@ -274,7 +280,11 @@ const notesAdd = defineWrite({
   output,
   destructive: false,
   maxBytes: MAX_BYTES,
-  async prepare({ id: given, daily, from, autosave, ...input }, { db, now }, draft) {
+  async prepare({ id: given, daily, from, autosave, ...rest }, { db, now }, draft) {
+    // A whole file may be sent as the text, with its title as a heading. The page's own saves are
+    // left alone, or a heading would move while it is being typed.
+    const isWhole = !rest.title && rest.text && !autosave && daily === undefined && !from
+    const input = isWhole ? { ...rest, ...readFile('', rest.text!) } : rest
     const known = await readTags(db)
     const id = daily === undefined ? given : dailyId(daily)
     const existing = id === undefined ? undefined : (await findExisting(db, NOTE, [id])).get(id)

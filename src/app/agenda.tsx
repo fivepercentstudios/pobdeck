@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+import { t } from './language.js'
 import { useDeck } from './deck.js'
 import type { LabelColour } from '../shared/colours.js'
 import { datePart, describeTimes } from './times.js'
@@ -11,6 +13,8 @@ export interface AgendaItem {
   endTime?: string
   note: string
   colour: LabelColour
+  /** Goes after the note. */
+  extra?: ReactNode
   onOpen?: () => void
 }
 
@@ -26,7 +30,7 @@ export function Agenda({ items }: { items: AgendaItem[] }) {
             className="pds-date-tile"
             data-today={date === today ? true : undefined}
           >
-            <span>{date === today ? 'Today' : datePart(date, { weekday: 'short' })}</span>
+            <span>{date === today ? t('Today') : datePart(date, { weekday: 'short' })}</span>
             <strong>{datePart(date, { day: 'numeric' })}</strong>
             <span>{datePart(date, { month: 'short' })}</span>
           </time>
@@ -47,6 +51,7 @@ export function AgendaEvent({
   endTime = '',
   note,
   colour,
+  extra,
   onOpen,
 }: Omit<AgendaItem, 'key' | 'date'>) {
   return (
@@ -61,7 +66,7 @@ export function AgendaEvent({
         )}
       </p>
       <p className="pds-agenda-note">
-        {[describeTimes(time, endTime), note].filter(Boolean).join(' · ')}
+        {[describeTimes(time, endTime), note].filter(Boolean).join(' · ')} {extra}
       </p>
     </li>
   )

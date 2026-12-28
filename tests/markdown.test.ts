@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Markdown, MarkdownLine } from '../src/app/markdown.js'
+import { isTooHard, readMarkdown } from '../src/shared/markdown-tree.js'
 import { applyFormat, withoutMarks, type Format } from '../src/shared/markdown.js'
 
 const html = (text: string) =>
@@ -140,4 +141,50 @@ describe('formatting buttons', () => {
 it('titles leave the marks out', () => {
   expect(withoutMarks('## **Buy** [milk](https://a.b)\n- [ ] `eggs`')).toBe('Buy milk\neggs')
   expect(withoutMarks('2 * 3 * 4 and snake_case')).toBe('2 * 3 * 4 and snake_case')
+  expect(withoutMarks('*The Summer Book*, _Piranesi_ and ***both***')).toBe(
+    'The Summer Book, Piranesi and both',
+  )
+  expect(withoutMarks('a_b_c, 2*3*4')).toBe('a_b_c, 2*3*4')
+})
+
+describe('text made to be slow', () => {
+  it('takes marks off quickly', () => {
+    const start = Date.now()
+    for (const text of ['['.repeat(100_000), ' `a'.repeat(33_000), '[]('.repeat(33_000)]) {
+      withoutMarks(text)
+    }
+    expect(Date.now() - start).toBeLessThan(4000)
+  })
+
+  it('does not repeat one long address for many links', () => {
+    const shared = (address: string) => html(`${'[a] '.repeat(50)}\n\n[a]: ${address}`)
+    expect(shared('https://example.com/').split('<a ')).toHaveLength(51)
+    expect(shared(`https://example.com/${'x'.repeat(50_000)}`)).not.toContain('<a ')
+  })
+
+  it('shows a callout named after something that every object has', () => {
+    for (const name of ['constructor', '__proto__', 'toString']) {
+      expect(html(`> [!${name}]\n> Hello`)).toContain('Hello')
+    }
+  })
+})
+
+it('shows text that would take seconds to read as it was typed', () => {
+  const inside = (levels: number) =>
+    Array.from({ length: levels }, (_, level) => `${'  '.repeat(level)}- a`).join('\n')
+  const start = performance.now()
+  for (const text of ['a== '.repeat(25_000), 'a** '.repeat(25_000), inside(300)]) {
+    expect(isTooHard(text)).toBe(true)
+    expect(html(text)).toMatch(/^<p>/)
+  }
+  // The most that is still read, many times over.
+  for (const mark of ['a== ', 'a** ', '*a_b']) {
+    const text = `${mark.repeat(950)}\n\n`.repeat(6)
+    expect(isTooHard(text)).toBe(false)
+    readMarkdown(text)
+  }
+  readMarkdown(inside(40))
+  expect(performance.now() - start).toBeLessThan(5000)
+  expect(isTooHard('- **a** b\n'.repeat(600))).toBe(false)
+  expect(isTooHard(inside(12))).toBe(false)
 })

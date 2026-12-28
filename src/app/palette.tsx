@@ -1,9 +1,14 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { LayoutDashboard, Palette as PaletteIcon, Plus, Settings2 } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { plural, t } from './language.js'
 import { ErrorMessage, useAction } from './action.js'
+import { withoutMarks } from '../shared/markdown.js'
 import { runCommand } from './api.js'
 import { useDeck } from './deck.js'
 import { Dialog } from './dialog.js'
-import { quickAdds, resultTypes } from './modules.js'
+import { isModuleOff, moduleOfRecord, quickAdds, typeIcons } from './modules.js'
+import { addRecent, readRecent } from './recent.js'
+import { typeLabel } from './record-types.js'
 
 const SEARCH_DELAY_MS = 150
 const SHOWN = 20
@@ -18,6 +23,7 @@ export interface Destination {
   id: string
   label: string
   kind: 'Page' | 'Action'
+  icon: ReactNode
   go: () => void
 }
 export interface Result {
@@ -29,19 +35,22 @@ export interface Result {
 interface Option {
   key: string
   label: string
+  icon: ReactNode
   hint: string
   detail?: string
   choose: () => void
 }
 
-const CORE_TYPES: Record<string, string> = {
-  dashboard: 'Dashboard',
-  widget: 'Widget',
-  theme: 'Theme',
+const CORE_ICONS: Record<string, typeof Plus> = { theme: PaletteIcon, settings: Settings2 }
+function TypeIcon({ type }: { type: string }) {
+  const Drawing = typeIcons[type] ?? CORE_ICONS[type] ?? LayoutDashboard
+  return <Drawing />
 }
-const typeLabel = (type: string) => CORE_TYPES[type] ?? resultTypes[type]?.label
 
 const wordsIn = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean)
+/** An excerpt is one line, so its headings and tables are no longer at the start of one. */
+const readable = (excerpt: string) =>
+  withoutMarks(excerpt.replace(/(?:\s*\|\s*(?::?-+:?(?=\s*\|))?)+\s*|\s#{1,6}\s/g, ' '))
 const hasWords = (text: string, words: string[]) =>
   words.every((word) => text.toLowerCase().includes(word))
 
@@ -58,7 +67,7 @@ export function Palette({
   const [next] = useState<{ run?: () => void }>({})
   return (
     <Dialog
-      title="Search"
+      title={t('Search')}
       onClose={() => {
         onClose()
         next.run?.()
@@ -131,6 +140,9 @@ function Search({
   const listId = useId()
   const box = useRef<HTMLInputElement>(null)
   const { refresh } = useDeck()
+  const [recent] = useState(() =>
+    readRecent().filter(({ type }) => typeLabel(type) && !isModuleOff(moduleOfRecord(type))),
+  )
   const [text, setText] = useState('')
   const [active, setActive] = useState<string | null>(null)
   const [entered, setEntered] = useState(false)
@@ -141,12 +153,20 @@ function Search({
   const typed = text.trim()
 
   const options: Option[] = [
+    ...(typed ? [] : recent).map((result) => ({
+      key: `recent ${result.type} ${result.id}`,
+      label: result.title,
+      icon: <TypeIcon type={result.type} />,
+      hint: t('Opened lately'),
+      choose: () => leave(() => openResult(result)),
+    })),
     ...destinations
       .filter(({ label }) => hasWords(label, words))
-      .map(({ id, label, kind, go }) => ({
+      .map(({ id, label, kind, icon, go }) => ({
         key: `${kind} ${id}`,
         label,
-        hint: kind,
+        icon,
+        hint: t(kind),
         choose: () => leave(go),
       })),
     ...(typed ? results : [])
@@ -155,20 +175,28 @@ function Search({
       .map((result) => ({
         key: `${result.type} ${result.id}`,
         label: result.title,
-        hint: typeLabel(result.type)!,
-        ...(!hasWords(result.title, words) && { detail: result.excerpt }),
-        choose: () => leave(() => openResult(result)),
+        icon: <TypeIcon type={result.type} />,
+        hint: t(typeLabel(result.type)!),
+        ...(!hasWords(result.title, words) && { detail: readable(result.excerpt) }),
+        choose: () =>
+          leave(() => {
+            addRecent(result)
+            openResult(result)
+          }),
       })),
-    ...(typed ? quickAdds : [])
+    ...(typed ? quickAdds() : [])
       .filter(({ maxLength }) => typed.length <= maxLength)
       .map(({ label, add }) => ({
         key: label,
-        label: `${label}: “${typed}”`,
-        hint: 'New',
+        label: t('{action}: “{text}”', { action: t(label), text: typed }),
+        icon: <Plus />,
+        hint: t('New'),
         choose: () =>
           void run(async () => {
             const said = await add(typed)
-            setAdded(typeof said === 'string' && said ? said : `Added “${typed}”.`)
+            setAdded(
+              typeof said === 'string' && said ? said : t('Added “{text}”.', { text: typed }),
+            )
             // Something else may have been typed meanwhile.
             if (box.current?.value.trim() === typed) change('')
             await refresh()
@@ -224,12 +252,12 @@ function Search({
         type="text"
         role="combobox"
         className="pds-input"
-        aria-label="Search, go to a page or add something"
+        aria-label={t('Search, go to a page or add something')}
         aria-expanded={options.length > 0}
         aria-controls={listId}
         aria-autocomplete="list"
         aria-activedescendant={current && optionId(index)}
-        placeholder="Search, or type something to add"
+        placeholder={t('Search, or type something to add')}
         autoComplete="off"
         maxLength={MAX_LENGTH}
         value={text}
@@ -241,10 +269,13 @@ function Search({
       />
       <ErrorMessage error={error ?? searchError} />
       <p className={added ? 'pds-hint break-words' : 'sr-only'} role="status">
-        {added || (typed && ready ? `${options.length} to choose from` : '')}
+        {added ||
+          (typed && ready
+            ? plural(options.length, '{count} to choose from', '{count} to choose from')
+            : '')}
       </p>
-      <ul id={listId} role="listbox" aria-label="Results" className="deck-options">
-        {options.map(({ key, label, hint, detail, choose }, at) => (
+      <ul id={listId} role="listbox" aria-label={t('Results')} className="deck-options">
+        {options.map(({ key, label, icon, hint, detail, choose }, at) => (
           <li
             key={key}
             id={optionId(at)}
@@ -255,6 +286,9 @@ function Search({
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => !busy && choose()}
           >
+            <span aria-hidden="true" className="deck-option-icon">
+              {icon}
+            </span>
             <span className="deck-option-label">{label}</span>
             <span className="pds-hint">{hint}</span>
             {detail && <span className="deck-option-label pds-hint">{detail}</span>}

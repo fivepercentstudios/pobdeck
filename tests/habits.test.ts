@@ -303,3 +303,12 @@ describe('established habits', () => {
     await refused('habits_check_in', { checkIns: [check, check] }, 400, /once/)
   })
 })
+
+it('refuses check-ins from long ago, unless it is to clear one', async () => {
+  const { habit } = await ok<{ habit: { id: string } }>('habits_add', { name: 'Walk' })
+  const checkIn = (count: number) => ({
+    checkIns: [{ habit: habit.id, date: '0001-01-01', count }],
+  })
+  await refused('habits_check_in', checkIn(1), 400, /too long ago/)
+  await refused('habits_check_in', checkIn(0), 409, /already recorded/)
+})

@@ -1,3 +1,4 @@
+import { counted } from '../../worker/commands/text.js'
 import { z } from 'zod'
 import { LABEL_COLOURS } from '../../shared/colours.js'
 import { addDays, daysBetween, todayIn, WEEKDAYS } from '../../shared/dates.js'
@@ -15,8 +16,9 @@ import {
 } from '../../worker/commands/store.js'
 import { anyRecord } from '../../worker/modules.js'
 import { feedSchema, KEPT_AFTER, KEPT_BEFORE, readFeeds } from './feeds.js'
-import type { FeedEvent } from './ics.js'
+import { MAX_LENGTH_DAYS, type FeedEvent } from './ics.js'
 import { inOrder, whenFeed, whenOwn, type Occurrence, type OwnEvent } from './occurrences.js'
+import { newBudget } from './rules.js'
 
 const MAX_EVENTS = 5000
 const MAX_DAYS = 100
@@ -49,6 +51,7 @@ const ROOM = { max: MAX_EVENTS, message: `A deck holds up to ${MAX_EVENTS} event
 
 export const EVENT: RecordType<OwnEvent> = {
   name: 'event',
+  commentable: true,
   table: 'calendar_events',
   schema: eventData,
   title: ({ title }) => title,
@@ -76,14 +79,15 @@ const MAX_TIMES = 3000
 
 function timesIn(events: FeedEvent[], from: string, to: string, timeZone: string): Occurrence[] {
   const found: Occurrence[] = []
+  const budget = newBudget()
   for (const event of events) {
     try {
-      found.push(...whenFeed(event, from, to, timeZone))
+      found.push(...whenFeed(event, from, to, timeZone, budget))
     } catch (error) {
       // One bad event must not hide the others. The error could name it, so it is not logged.
       console.error('An event in a followed calendar could not be read', (error as Error).name)
     }
-    if (found.length >= MAX_TIMES) break
+    if (found.length >= MAX_TIMES || budget.left <= 0) break
   }
   return found
 }
@@ -125,9 +129,10 @@ export const calendarList = defineRead({
       }),
       readFeeds(db),
     ])
+    const budget = newBudget()
     const events = [
       ...own.flatMap(({ id, version, data }) =>
-        whenOwn(data, from, to).map((when) => ({
+        whenOwn(data, from, to, budget).map((when) => ({
           id,
           version,
           calendar: null,
@@ -195,11 +200,16 @@ const change = z.object({
 /** Checks what single fields cannot, and tidies what no longer applies. */
 function complete(event: OwnEvent): OwnEvent {
   const refuse = (message: string) =>
-    new CommandError('invalid_input', `${event.title}: ${message}`)
-  if (event.endDate < event.date) throw refuse('it cannot end before it starts.')
-  if (event.time === '' && event.endTime !== '') throw refuse('give a start time too.')
+    new CommandError('invalid_input', message, { title: event.title })
+  if (event.endDate < event.date) throw refuse('{title}: it cannot end before it starts.')
+  if (daysBetween(event.date, event.endDate) > MAX_LENGTH_DAYS) {
+    throw refuse('{title}: it can last up to ten years.')
+  }
+  if (event.time === '' && event.endTime !== '') throw refuse('{title}: give a start time too.')
   if (event.date === event.endDate && event.endTime !== '' && event.endTime < event.time) {
-    throw refuse('it cannot end before it starts. If it ends the next day, give the end date.')
+    throw refuse(
+      '{title}: it cannot end before it starts. If it ends the next day, give the end date.',
+    )
   }
   const { repeat } = event
   if (!repeat) return { ...event, skip: [] }
@@ -268,11 +278,15 @@ export const eventsEdit = defineWrite({
       }
       return draft.update(EVENT, before, version!, complete(data))
     })
-    const [first] = changes
-    const verb = { add: 'Added', update: 'Changed', delete: 'Deleted' }
-    const same = changes.every(({ action }) => action === first!.action)
+    const count = changes.length
+    const areAll = (wanted: string) => changes.every(({ action }) => action === wanted)
+    const summary = areAll('add')
+      ? counted(count, 'Added an event', 'Added {count} events')
+      : areAll('delete')
+        ? counted(count, 'Deleted an event', 'Deleted {count} events')
+        : counted(count, 'Changed an event', 'Changed {count} events')
     return {
-      summary: `${same ? verb[first!.action] : 'Changed'} ${changes.length === 1 ? 'an event' : `${changes.length} events`}`,
+      summary,
       result: { events: records.map(({ id, version, data }) => ({ id, version, ...data })) },
     }
   },

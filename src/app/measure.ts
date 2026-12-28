@@ -2,6 +2,8 @@ import { useLayoutEffect, useState, type RefObject } from 'react'
 
 /** One layout unit is `--pds-space-1`, a quarter of the page's base text size. */
 const UNITS_PER_REM = 4
+const unitInPixels = () =>
+  parseFloat(getComputedStyle(document.documentElement).fontSize) / UNITS_PER_REM
 // Browsers round sizes, and that must not add a unit.
 const ROUNDING = 0.05
 
@@ -21,7 +23,7 @@ export function useNaturalHeights(
     const root = grid.current
     if (!root) return
     const measure = () => {
-      const unit = parseFloat(getComputedStyle(document.documentElement).fontSize) / UNITS_PER_REM
+      const unit = unitInPixels()
       const next: Record<string, number> = {}
       for (const item of root.querySelectorAll<HTMLElement>('[data-widget]')) {
         const body = item.querySelector<HTMLElement>('.deck-widget-body')!
@@ -55,4 +57,33 @@ export function useNaturalHeights(
     }
   }, [grid, key, editing])
   return heights
+}
+
+/** How far down the grid can go without the page having to scroll, in layout units. */
+export function useFoot(grid: RefObject<HTMLElement | null>): number {
+  const [foot, setFoot] = useState(0)
+
+  useLayoutEffect(() => {
+    const root = grid.current
+    const page = root?.closest<HTMLElement>('.deck-app')
+    if (!root || !page) return
+    const measure = () => {
+      const top = root.getBoundingClientRect().top + window.scrollY
+      const free =
+        document.documentElement.clientHeight -
+        top -
+        parseFloat(getComputedStyle(page).paddingBottom)
+      setFoot(Math.floor(free / unitInPixels() + ROUNDING))
+    }
+    measure()
+    // The page changes size when something above the grid does.
+    const sizes = new ResizeObserver(measure)
+    sizes.observe(page)
+    window.addEventListener('resize', measure)
+    return () => {
+      sizes.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [grid])
+  return foot
 }

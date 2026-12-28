@@ -4,7 +4,9 @@ import { createMcpHandler } from 'agents/mcp/server'
 import type { Identity } from './access.js'
 import { commands, executeCommand } from './commands/index.js'
 import { CommandError } from './commands/errors.js'
+import { readSettings } from './commands/settings.js'
 import type { DeckEnv } from './env.js'
+import { moduleOfCommand } from './registry.js'
 
 /**
  * Newer clients name themselves on every request. Older ones do so only when they connect,
@@ -17,7 +19,7 @@ function describeClient(server: McpServer, request: Request): string | null {
 }
 
 /** `/mcp` offers every command but page-only ones. `/mcp/read` offers only those that change nothing. */
-export function handleMcp(
+export async function handleMcp(
   request: Request,
   env: DeckEnv,
   ctx: ExecutionContext,
@@ -25,13 +27,15 @@ export function handleMcp(
 ): Promise<Response> {
   const { hostname, pathname } = new URL(request.url)
   const readOnly = pathname === '/mcp/read'
+  const off = new Set<string | undefined>((await readSettings(env.DB)).modulesOff)
   const offered = commands.filter(
-    ({ access }) => access === 'read' || (access === 'write' && !readOnly),
+    ({ name, access }) =>
+      (access === 'read' || (access === 'write' && !readOnly)) && !off.has(moduleOfCommand(name)),
   )
 
   const handler = createMcpHandler(
     () => {
-      const server = new McpServer({ name: 'pobdeck', version })
+      const server = new McpServer({ name: 'pobdeck', title: 'BotDeck', version })
       for (const command of offered) {
         server.registerTool(
           command.name,
@@ -48,11 +52,12 @@ export function handleMcp(
           },
           async (input: unknown) => {
             try {
-              const result = await executeCommand(command, input, {
+              const full = await executeCommand(command, input, {
                 db: env.DB,
                 files: env.FILES ?? null,
                 actor: { ...identity, via: 'mcp', client: describeClient(server, request) },
               })
+              const result = command.forAgents?.(full) ?? full
               return {
                 content: [{ type: 'text' as const, text: JSON.stringify(result) }],
                 structuredContent: result,

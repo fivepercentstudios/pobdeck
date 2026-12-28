@@ -34,6 +34,8 @@ describe.each<[Era, string]>([
     expect(tools.map((tool) => tool.name).sort()).toEqual(offered.map((c) => c.name).sort())
     expect(tools.map((tool) => tool.name)).not.toContain('trash_erase')
     expect(tools.map((tool) => tool.name)).not.toContain('calendar_feed_edit')
+    expect(tools.map((tool) => tool.name)).not.toContain('live_source_save')
+    expect(tools.map((tool) => tool.name)).not.toContain('live_sources')
     expect(tools.map((tool) => tool.name)).not.toContain('export_read')
     expect(tools.map((tool) => tool.name)).not.toContain('connection_check')
     // Agents choose better from a short list.
@@ -52,12 +54,12 @@ describe.each<[Era, string]>([
           'dashboard_arrange',
           'dashboard_edit',
           'events_edit',
+          'comment_edit',
           'theme_edit',
           'image_edit',
           'tasks_update',
           'tasks_delete',
-          'task_column_edit',
-          'task_category_edit',
+          'task_board_edit',
           'tracker_save',
           'tracker_delete',
           'habits_update',
@@ -67,6 +69,25 @@ describe.each<[Era, string]>([
       )
     }
     await client.close()
+  })
+
+  it('is not offered the tools of a module that is off, until it is on again', async () => {
+    const tools = async () => {
+      const client = await connect(era)
+      const { tools } = await client.listTools()
+      const refused = await client
+        .callTool({ name: 'habits_add', arguments: { habits: [] } })
+        .then(({ content }) => JSON.stringify(content), String)
+      await client.close()
+      return { names: tools.map(({ name }) => name), refused }
+    }
+    await command('settings_update', { version: 1, modulesOff: ['habits'] })
+    const without = await tools()
+    expect(without.names.filter((name) => name.startsWith('habits_'))).toEqual([])
+    expect(without.names).toContain('tasks_add')
+    expect(without.refused).toMatch(/habits_add not found/)
+    await command('settings_update', { version: 2, modulesOff: [] })
+    expect((await tools()).names).toContain('habits_add')
   })
 
   it('adds a note that the page then shows, and logs the agent', async () => {

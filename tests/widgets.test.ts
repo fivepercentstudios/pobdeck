@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { widgetTypes } from '../src/worker/registry.js'
 import { stack } from '../src/shared/grid.js'
+import { FILL_BOX } from '../src/shared/look.js'
 import { ok, refused, testEnv } from './helpers.js'
 
 interface Widget {
@@ -37,6 +38,7 @@ const examples: Record<string, object> = {
   html: { html: '<p>Hello</p>' },
   text: { text: 'Hello' },
   number: { value: 4.5 },
+  countdown: { date: '2027-02-13' },
   list: { items: [{ text: 'Milk' }] },
   link: { label: 'Example', url: 'https://example.com' },
   notes: {},
@@ -55,6 +57,12 @@ const examples: Record<string, object> = {
   habits_today: {},
   habit_streak: { habit: 'any' },
   habit_heatmap: { habit: 'any' },
+  weather: { place: 'York (53.96, -1.08)' },
+  room: {},
+  live_value: { reading: 'any', value: 'main.temp' },
+  live_values: { items: [{ label: 'Kitchen', reading: 'any', value: 'temp' }] },
+  live_list: { reading: 'any', fields: [{ value: 'name' }] },
+  live_chart: { reading: 'any', value: 'price' },
 }
 
 describe('modules', () => {
@@ -118,6 +126,11 @@ describe('adding widgets', () => {
   it.each([
     ['an unknown type', { type: 'nope', settings: {} }, /./],
     ['missing settings', { type: 'number', settings: {} }, /value/],
+    [
+      'a countdown to no real date',
+      { type: 'countdown', settings: { date: '2027-02-30' } },
+      /Use a date/,
+    ],
     ['unknown settings', { type: 'text', settings: { text: 'x', colour: 'red' } }, /colour/],
     [
       'a script link',
@@ -238,7 +251,24 @@ describe('the look of a widget', () => {
     const fit = { id: widgets[1]!.id, version: 1, height: 'fit' }
     await refused('widget_update', fit, 400, /must be fixed/)
     await refused('widgets_add', { widgets: [{ ...chart, height: 'fit' }] }, 400, /must be fixed/)
-    await refused('widgets_add', { widgets: [text('b', { icon: 'nope' })] }, 400, /icon/)
+    await refused('widgets_add', { widgets: [text('b', { icon: 'xyzzy' })] }, 400, /icon/)
+  })
+
+  it('can fill the page, also if it fills its box', async () => {
+    const { widgets } = await add(text('a', { height: 'page' }), {
+      type: 'chart',
+      settings: {},
+      height: 'page',
+    })
+    expect((await looks()).map(([height]) => height)).toEqual(['page', 'page'])
+    const { id, position } = widgets[0]!
+    await ok('dashboard_arrange', { widgets: [{ id, version: 1, position, height: 'fixed' }] })
+    expect((await looks())[0]![0]).toBe('fixed')
+  })
+
+  it('tells the page which types fill their box', () => {
+    const fill = widgetTypes.filter(({ fills }) => fills).map(({ type }) => type)
+    expect([...FILL_BOX].toSorted()).toEqual(fill.toSorted())
   })
 
   it('takes a chosen height when resized, even in the same place', async () => {
@@ -247,6 +277,18 @@ describe('the look of a widget', () => {
     await ok('dashboard_arrange', { widgets: [{ id, version: 1, position, height: 'fixed' }] })
     expect((await looks())[0]![0]).toBe('fixed')
   })
+
+  it.each(['tracker_items', 'habits_today'])(
+    'scrolls %s that do not fit, or shows a button if asked',
+    async (type) => {
+      const { widgets } = await add({ type, settings: {}, height: 'fixed' })
+      expect(widgets[0]!.settings.overflow).toBe('scroll')
+      const change = { id: widgets[0]!.id, version: 1 }
+      await refused('widget_update', { ...change, settings: { overflow: 'x' } }, 400, /overflow/)
+      await ok('widget_update', { ...change, settings: { overflow: 'more' } })
+      expect((await read())[0]!.settings.overflow).toBe('more')
+    },
+  )
 
   it('fits widgets saved before that was a choice, unless they fill their box', async () => {
     await add(text('a'), { type: 'chart', settings: {} })
@@ -272,4 +314,33 @@ it('stacks widgets under those above them by their real heights', () => {
     { x: 4, w: 8, h: 5 },
   ]
   expect(stack(boxes)).toEqual([0, 0, 10, 33])
+})
+
+it('limits what all widgets hold together', async () => {
+  const long = (text: string) => ({
+    widgets: [{ type: 'text', title: 'Long', settings: { text } }],
+  })
+  const { widgets } = await ok<{ widgets: { id: string }[] }>('widgets_add', long('Short'))
+  await testEnv.DB.prepare(
+    `UPDATE widgets SET data = json_set(data, '$.settings.old', ?2) WHERE id = ?1`,
+  )
+    .bind(widgets[0]!.id, 'x'.repeat(1_000_000))
+    .run()
+  await ok('widgets_add', long('y'.repeat(3000)))
+  await testEnv.DB.prepare(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5)
+     INSERT INTO widgets (id, data, version, created_at, created_by, updated_at, updated_by)
+     SELECT 'copy-' || i, data, 1, created_at, created_by, updated_at, updated_by FROM widgets, n WHERE id = ?1`,
+  )
+    .bind(widgets[0]!.id)
+    .run()
+  await refused('widgets_add', long('y'.repeat(3000)), 409, /hold too much/)
+  await ok('widgets_add', long('Short'))
+})
+
+it('refuses a long icon name without looking for similar ones', async () => {
+  const icon = 'ab-'.repeat(15_000)
+  const start = Date.now()
+  await refused('dashboard_edit', { action: 'add', name: 'x', icon }, 400, /40/)
+  expect(Date.now() - start).toBeLessThan(500)
 })

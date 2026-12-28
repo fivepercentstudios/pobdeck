@@ -1,3 +1,6 @@
+import { gallery } from './gallery.js'
+import { t } from '../../app/language.js'
+import { CalendarDays } from 'lucide-react'
 import { ErrorMessage } from '../../app/action.js'
 import { Agenda } from '../../app/agenda.js'
 import type { Widget } from '../../app/api.js'
@@ -32,10 +35,10 @@ function Coming({ days, count, empty }: { days: number; count: number; empty: st
   )
 }
 
-const TodayWidget = () => <Coming days={1} count={50} empty="Nothing on today." />
+const TodayWidget = () => <Coming days={1} count={50} empty={t('Nothing on today.')} />
 
 function NextWidget({ widget }: { widget: Widget<{ days: number; count: number }> }) {
-  return <Coming {...widget.settings} empty="Nothing coming up." />
+  return <Coming {...widget.settings} empty={t('Nothing coming up.')} />
 }
 
 function MonthWidget({ widget }: { widget: Widget }) {
@@ -54,11 +57,12 @@ function MonthWidget({ widget }: { widget: Widget }) {
 }
 
 export default {
+  gallery,
   widgets: {
     calendar_today: TodayWidget,
     calendar_next: NextWidget,
     calendar_month: MonthWidget,
   },
-  screen: { name: 'calendar', title: 'Calendar', component: CalendarScreen },
+  screen: { name: 'calendar', title: 'Calendar', icon: CalendarDays, component: CalendarScreen },
   results: { event: { label: 'Event', dialog: OwnEvent } },
 } satisfies ModuleUi

@@ -33,12 +33,15 @@ function readOffset(zone: string, moment: number): number {
 }
 
 const HOURS = 3_600_000
+/** Names and dates come from feeds, so what is remembered needs a limit. */
+const MAX_KEPT = 2000
 const offsets = new Map<string, Map<number, number>>()
 
 /** How far ahead of UTC the zone is, in milliseconds. */
 function offsetAt(zone: string, moment: number): number {
   let known = offsets.get(zone)
   if (!known) offsets.set(zone, (known = new Map()))
+  if (known.size > MAX_KEPT) known.clear()
   const startOf = (day: number) => {
     let offset = known.get(day)
     if (offset === undefined) known.set(day, (offset = readOffset(zone, day * 24 * HOURS)))
@@ -154,18 +157,31 @@ const WINDOWS: Record<string, string> = {
 
 function known(name: string): string | null {
   try {
-    format(name)
-    return name
+    // By its standard name, so that one zone spelled many ways is remembered once.
+    return new Intl.DateTimeFormat('en-GB', { timeZone: name }).resolvedOptions().timeZone
   } catch {
     return null
   }
 }
 
+const MAX_NAME = 100
+const names = new Map<string, string | null>()
+
 /** The standard name of a zone, from the name a calendar gives it. */
 export function zoneNamed(name: string): string | null {
   const plain = name.trim()
+  if (plain.length > MAX_NAME) return null
+  let found = names.get(plain)
+  if (found === undefined) {
+    if (names.size > MAX_KEPT) names.clear()
+    names.set(plain, (found = findZone(plain)))
+  }
+  return found
+}
+
+function findZone(plain: string): string | null {
   if (/^(z|utc|gmt|etc\/utc|\(utc\).*)$/i.test(plain)) return 'UTC'
-  const windows = WINDOWS[plain]
+  const windows = Object.hasOwn(WINDOWS, plain) ? WINDOWS[plain] : undefined
   // Some calendars put their own name in front, as in /example.org/20260101/Europe/London.
   const end = /([A-Za-z_]+\/[A-Za-z_+\-\d]+(?:\/[A-Za-z_]+)?)$/.exec(plain)?.[1]
   return windows ?? known(plain) ?? (end ? known(end) : null)

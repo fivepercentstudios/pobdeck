@@ -1,3 +1,6 @@
+import { gallery } from './gallery.js'
+import { locale, plural, t } from '../../app/language.js'
+import { Flame } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { ErrorMessage } from '../../app/action.js'
 import type { Widget } from '../../app/api.js'
@@ -19,7 +22,7 @@ function TodayWidget({ widget }: { widget: Widget<{ hideDone: boolean }> }) {
     <div className="grid gap-3">
       <ErrorMessage error={error} />
       {shown.length === 0 && (
-        <p className="pds-hint">{due.length === 0 ? 'No habits for today.' : 'All done.'}</p>
+        <p className="pds-hint">{t(due.length === 0 ? 'No habits for today.' : 'All done.')}</p>
       )}
       <ul className="grid gap-3">
         {shown.map((habit) => (
@@ -48,7 +51,7 @@ function OneHabit({
   return habit ? (
     children(habit, data.today)
   ) : (
-    <p className="pds-hint">This habit is no longer on the deck.</p>
+    <p className="pds-hint">{t('This habit is no longer on the deck.')}</p>
   )
 }
 
@@ -58,9 +61,17 @@ function StreakWidget({ widget }: { widget: Widget<{ habit: string }> }) {
       {(habit) => (
         <Stat
           href="#/habits"
-          label={`${habit.name}: ${habit.streak === 1 ? habit.every : `${habit.every}s`} in a row`}
+          label={
+            habit.every === 'week'
+              ? plural(habit.streak, '{name}: week in a row', '{name}: weeks in a row', {
+                  name: habit.name,
+                })
+              : plural(habit.streak, '{name}: day in a row', '{name}: days in a row', {
+                  name: habit.name,
+                })
+          }
         >
-          {habit.streak.toLocaleString()}
+          {habit.streak.toLocaleString(locale())}
         </Stat>
       )}
     </OneHabit>
@@ -90,11 +101,13 @@ function HabitResult({ id, onClose }: { id: string; onClose: () => void }) {
 }
 
 export default {
+  gallery,
   widgets: {
     habits_today: TodayWidget,
     habit_streak: StreakWidget,
     habit_heatmap: HeatmapWidget,
   },
-  screen: { name: 'habits', title: 'Habits', component: HabitsScreen },
+  more: { habits_today: () => '#/habits' },
+  screen: { name: 'habits', title: 'Habits', icon: Flame, component: HabitsScreen },
   results: { habit: { label: 'Habit', dialog: HabitResult } },
 } satisfies ModuleUi

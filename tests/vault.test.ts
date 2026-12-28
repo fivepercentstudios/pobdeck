@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fillIn, longDate } from '../src/modules/notes/daily.js'
+import { fileName } from '../src/modules/notes/files.js'
 import { VaultReader, writeVault, type ExportedNote } from '../src/modules/notes/vault.js'
 import { readShared, SHARE_PATH, shareAddress } from '../src/shared/share.js'
 import { unzip } from '../src/shared/unzip.js'
@@ -287,4 +288,54 @@ describe('sharing from another app', () => {
 
 it('is not a way in for a command', async () => {
   expect((await command('share', {})).status).toBe(404)
+})
+
+describe('files made to be slow or huge', () => {
+  it('reads them quickly', () => {
+    const start = Date.now()
+    const { note } = read({
+      'Spaces.md': `# x${' '.repeat(90_000)}y`,
+      'Ticks.md': '`'.repeat(90_000),
+      'Links.md': '['.repeat(90_000),
+      'Escapes.md': '\\['.repeat(45_000),
+      'Wiki.md': '[[a|'.repeat(20_000),
+      'Long.md': '['.repeat(1_000_000),
+    })
+    expect(note('Ticks').text).toHaveLength(90_000)
+    expect(note('Long').text).toContain('too long')
+    expect(Date.now() - start).toBeLessThan(8000)
+  })
+
+  it('keeps links with brackets and headings with closing marks', () => {
+    const { note } = read({
+      'A.md': '# Title of A ##\n\n[one \\[two\\]](B.md) and [[B|other]] and `[[B]]`',
+      'B.md': '# B#\n\nHello',
+    })
+    expect(note('Title of A').text).toMatch(
+      /^\[one .*\]\(#.*\) and \[other\]\(#.*\) and `\[\[B\]\]`$/,
+    )
+    expect(note('B#').text).toBe('Hello')
+  })
+
+  it('stops at a limit on everything in a ZIP, and refuses files that overlap', async () => {
+    const bytes = Uint8Array.from(atob(PACKED), (letter) => letter.charCodeAt(0))
+    await expect(unzip(bytes, { bytes: 150 })[0]!.read()).rejects.toThrow(/too large/)
+    const greedy = bytes.slice()
+    // Says that the first file is as long as the whole ZIP.
+    new DataView(greedy.buffer).setUint32(79 + 20, greedy.length, true)
+    expect(() => unzip(greedy)).toThrow(/not a ZIP/)
+  })
+})
+
+it('refuses to write a ZIP that is too large to be read again', () => {
+  const none = new Uint8Array()
+  const many = Array.from({ length: 65_536 }, () => ({ name: '', bytes: none }))
+  expect(() => zip(many, new Date())).toThrow('too much for one ZIP')
+})
+
+it('names a file quickly, whatever the note starts with', () => {
+  const start = performance.now()
+  expect(fileName(`a${'.'.repeat(99_990)}b`)).toMatch(/^a\.+md$/)
+  expect(fileName('..Plan..')).toBe('Plan.md')
+  expect(performance.now() - start).toBeLessThan(500)
 })

@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { MARKDOWN } from '../../shared/markdown.js'
 import { LABEL_COLOURS } from '../../shared/colours.js'
-import { isPageIcon, MAX_PAGE_ICON, PAGE_ICON } from '../../shared/page-icons.js'
+import { PAGE_ICON } from '../../shared/page-icons.js'
+import { pageIcon } from '../../worker/commands/icons.js'
 import { defineModule } from '../../worker/modules.js'
 
 const text = (title: string, max: number) => z.string().trim().max(max).meta({ title })
@@ -30,7 +31,7 @@ export default defineModule({
     {
       type: 'text',
       title: 'Text',
-      description: `Text, such as a reminder, a quote or a summary. ${MARKDOWN}`,
+      description: ['Text, such as a reminder, a quote or a summary.', MARKDOWN].join(' '),
       size: { w: 4, h: 3 },
       settings: z.strictObject({
         text: z.string().trim().min(1).max(4000).meta({ title: 'Text', editor: 'markdown' }),
@@ -49,6 +50,19 @@ export default defineModule({
         caption: text('Caption', 200).default('').describe('Shown above the number.'),
       }),
       label: ({ value, unit }) => `${value} ${unit}`,
+    },
+    {
+      type: 'countdown',
+      title: 'Countdown',
+      description:
+        'The number of days until a date, such as a holiday or a deadline. It counts down by itself, says when the day comes, and then counts the days since.' +
+        ' For agents: use this instead of a number widget that needs updating each day. It shows the date too, so the caption only has to say what happens then.',
+      size: { w: 3, h: 3 },
+      settings: z.strictObject({
+        date: z.iso.date('Use a date like 2026-12-31.').meta({ title: 'Date' }),
+        caption: text('Caption', 200).default('').describe('Shown above the number.'),
+      }),
+      label: ({ date, caption }) => String(caption || date),
     },
     {
       type: 'list',
@@ -97,7 +111,10 @@ export default defineModule({
       size: { w: 6, h: 4 },
       fills: true,
       settings: z.strictObject({
-        kind: z.enum(['bar', 'line']).default('bar').meta({ title: 'Kind' }),
+        kind: z
+          .enum(['bar', 'line'])
+          .default('bar')
+          .meta({ title: 'Kind', labels: { bar: 'Bars', line: 'Line' } }),
         unit: text('Unit', 20).default('').describe('Shown after each number.'),
         points: z
           .array(
@@ -131,10 +148,7 @@ export default defineModule({
                   'Enter a full web address, or a page of the deck such as #/notes.',
                 )
                 .meta({ title: 'Address' }),
-              icon: z
-                .string()
-                .max(MAX_PAGE_ICON)
-                .refine(isPageIcon, 'Use one emoji or the name of a built-in icon.')
+              icon: pageIcon
                 .default('link')
                 .describe(PAGE_ICON)
                 .meta({ title: 'Icon', editor: 'icon' }),
@@ -169,10 +183,42 @@ export default defineModule({
       type: 'html',
       title: 'Custom HTML',
       description:
-        'Your own HTML, CSS and JavaScript, for anything the other widgets cannot show. It runs in a sandbox with no network, storage, links, forms or access to the deck, so put everything inline, including data and images as data: addresses. It fills the widget and scrolls if it is taller. Match the deck’s theme with the CSS variables --deck-text, --deck-secondary-text, --deck-surface, --deck-panel, --deck-primary, --deck-primary-text and --deck-border.',
+        'Your own HTML, CSS and JavaScript, for anything the other widgets cannot show. It runs in a sandbox with no network, storage, links, forms or access to the deck, so put everything inline, including data and images as data: addresses. It fills the widget and scrolls if it is taller. Match the deck’s theme with the CSS variables --deck-text, --deck-secondary-text, --deck-surface, --deck-panel, --deck-primary, --deck-primary-text and --deck-border.' +
+        ' For agents: to show live data, name values from live_read in the values setting. Any element with data-value="name" then shows that value, and deck.onData((data) => { … }) runs with all of them by name, now and whenever they change.',
       size: { w: 6, h: 5 },
       fills: true,
-      settings: z.strictObject({ html: text('HTML', 20_000).min(1) }),
+      settings: z.strictObject({
+        html: text('HTML', 20_000).min(1),
+        values: z
+          .array(
+            z.strictObject({
+              name: z
+                .string()
+                .trim()
+                .regex(/^[A-Za-z_][\w-]{0,49}$/, 'Use letters, numbers and _ in the name.')
+                .meta({ title: 'Name in the HTML' }),
+              reading: z
+                .string()
+                .min(1)
+                .max(100)
+                .meta({
+                  title: 'Read from',
+                  optionsFrom: { command: 'live_sources', list: 'readings' },
+                }),
+              value: z
+                .string()
+                .trim()
+                .max(500)
+                .default('')
+                .describe('Empty for the whole reply.')
+                .meta({ title: 'Value', editor: 'live_any' }),
+            }),
+          )
+          .max(20)
+          .default([])
+          .describe('Only from connections that agents can read.')
+          .meta({ title: 'Live values' }),
+      }),
       label: () => 'Custom HTML',
     },
     {
