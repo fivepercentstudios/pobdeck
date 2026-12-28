@@ -1,11 +1,11 @@
+import { fillMessage } from '../../shared/language.js'
+
 const MAX_TITLE = 80
 
 /** Fits text on one line, for labels in lists. */
-export function shorten(text: string): string {
+export function shorten(text: string, max = MAX_TITLE): string {
   const characters = [...text.replace(/\s+/g, ' ').trim()]
-  return characters.length > MAX_TITLE
-    ? `${characters.slice(0, MAX_TITLE - 1).join('')}…`
-    : characters.join('')
+  return characters.length > max ? `${characters.slice(0, max - 1).join('')}…` : characters.join('')
 }
 
 const CONTEXT = 30
@@ -27,3 +27,10 @@ export function excerpt(data: object, words: string[]): string {
   }
   return ''
 }
+
+/**
+ * What the activity log says about one thing or several. Write both out in full, with {count} in
+ * the second, because the page finds their translations by these words.
+ */
+export const counted = (count: number, one: string, other: string) =>
+  count === 1 ? one : fillMessage(other, { count })

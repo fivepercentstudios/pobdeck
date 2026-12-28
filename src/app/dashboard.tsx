@@ -1,3 +1,4 @@
+import { t, translateSetting } from './language.js'
 import { Move, Pencil, Trash2 } from 'lucide-react'
 import {
   useEffect,
@@ -9,6 +10,7 @@ import {
 } from 'react'
 import {
   COLUMNS,
+  fillPage,
   MAX_HEIGHT,
   MIN_SIZE,
   moveTo,
@@ -19,13 +21,12 @@ import {
   type Layout,
   type Placed,
 } from '../shared/grid.js'
+import { FILL_BOX } from '../shared/look.js'
 import { ErrorMessage, useAction } from './action.js'
 import { runCommand, type DashboardInfo, type Widget } from './api.js'
-import { Boundary } from './boundary.js'
 import { useDeck } from './deck.js'
-import { Heading } from './icons.js'
-import { useNaturalHeights } from './measure.js'
-import { ownTitles, widgetComponents } from './modules.js'
+import { useFoot, useNaturalHeights } from './measure.js'
+import { WidgetContent } from './widget-content.js'
 import { EditWidgetDialog } from './widget-dialogs.js'
 
 // Pixels from the edge of the window, and pixels a frame.
@@ -41,7 +42,7 @@ interface Drag {
   /** Where the widget would be without the others in the way. */
   target: Box
   layout: Placed[]
-  /** Whether the owner has chosen a height for a widget that fitted its content. */
+  /** Whether the owner has chosen a size for a widget that fitted its content or filled the page. */
   setsHeight: boolean
 }
 
@@ -100,16 +101,20 @@ export function Dashboard({
   }, [target, onShown])
 
   const heights = useNaturalHeights(grid, `${kind} ${widgets.map(({ id }) => id).join()}`, editing)
+  const rowsOf = ({ id }: Widget) => heights[id] && Math.ceil((heights[id] + GAP) / UNITS_PER_ROW)
   /** Its place in rows, for arranging. One that fits its content has the rows that takes. */
   const boxOf = (widget: Widget): Box => {
-    const natural = heights[widget.id]
-    if (widget.height === 'fixed' || !natural) return widget[field]
-    const rows = Math.ceil((natural + GAP) / UNITS_PER_ROW)
+    const rows = rowsOf(widget)
+    if (widget.height !== 'fit' || !rows) return widget[field]
     return { ...widget[field], h: clamp(rows, MIN_SIZE, MAX_HEIGHT) }
   }
   const current: Placed[] = settle(widgets.map((widget) => ({ id: widget.id, ...boxOf(widget) })))
   const layout = drag?.layout ?? current
 
+  /** Scrolling inside a page is awkward on a phone, so a widget does it only if its owner chose to. */
+  const growsOnPhone = ({ type, height }: Widget) =>
+    kind === 'phone' && height === 'fixed' && FILL_BOX.has(type)
+  const foot = useFoot(grid)
   // When not arranging, each widget takes just the space it needs.
   const spans = widgets.map((widget) => {
     const chosen = widget[field].h * UNITS_PER_ROW
@@ -117,14 +122,38 @@ export function Dashboard({
     if (natural === undefined) return chosen
     if (natural === 0) return 0
     if (widget.height === 'fit') return natural + GAP
-    // Scrolling inside a page that scrolls is awkward on a phone.
-    return kind === 'phone' ? Math.max(chosen, natural + GAP) : chosen
+    return growsOnPhone(widget) ? Math.max(chosen, natural + GAP) : chosen
   })
-  const tops = stack(widgets.map((widget, index) => ({ ...widget[field], h: spans[index]! })))
+  const shown = fillPage(
+    widgets.map((widget, index) => ({
+      ...widget[field],
+      h: spans[index]!,
+      fills: widget.height === 'page',
+    })),
+    columns,
+    // The space under a widget is for the next one, so the lowest does without it.
+    foot + GAP,
+  )
+  const tops = stack(shown)
+  const end = Math.max(...shown.map(({ h }, index) => tops[index]! + h))
+  /** Whether only widgets with no box reach the end. They look cut off if they stop at a margin. */
+  const toEdge =
+    !editing &&
+    widgets.length > 0 &&
+    widgets.every(
+      ({ height, style }, index) =>
+        tops[index]! + shown[index]!.h < end || (height === 'page' && style === 'plain'),
+    )
 
-  const preview = (id: string, target: Box): Drag => {
+  const preview = (id: string, mode: Mode, target: Box): Drag => {
     const widget = widgets.find((candidate) => candidate.id === id)!
-    const setsHeight = widget.height === 'fit' && target.h !== boxOf(widget).h
+    // One too tall to arrange in full is shown cut off, so resizing it at all chooses what is seen.
+    const cutOff = mode === 'resize' && (rowsOf(widget) ?? 0) > MAX_HEIGHT
+    const from = boxOf(widget)
+    const setsHeight =
+      mode === 'resize' &&
+      ((widget.height === 'fit' && (cutOff || target.h !== from.h)) ||
+        (widget.height === 'page' && !samePlace(target, from)))
     const next = { id, kind, target, setsHeight, layout: moveTo(current, id, target) }
     setDrag(next)
     return next
@@ -138,7 +167,7 @@ export function Dashboard({
           current.find(({ id }) => id === box.id)!,
         ),
     )
-    if (!final || !changed) return setDrag(null)
+    if (!final || !(changed || final.setsHeight)) return setDrag(null)
     const moved = final.layout.flatMap(({ id, ...position }) => {
       const { version, [field]: saved } = widgets.find((candidate) => candidate.id === id)!
       // A height chosen by hand counts even if it is the one saved from before it fitted its content.
@@ -173,9 +202,15 @@ export function Dashboard({
     const follow = () => {
       const across = Math.round((pointer.x - clientX) / column)
       const down = Math.round((pointer.y - clientY + window.scrollY - startScroll) / row)
-      latest = preview(widget.id, shift(start, mode, columns, across, down))
+      // A click on the corner is not a choice of size.
+      if (!latest && !across && !down) return
+      latest = preview(widget.id, mode, shift(start, mode, columns, across, down))
     }
     const controller = new AbortController()
+    // If the page got shorter it could scroll by itself, which would count as dragging further.
+    const list = grid.current
+    list.style.minHeight = `${list.offsetHeight}px`
+    controller.signal.addEventListener('abort', () => list.style.removeProperty('min-height'))
     // Scroll while the pointer is held near the top or bottom of the window.
     const scroll = () => {
       if (controller.signal.aborted) return
@@ -217,7 +252,7 @@ export function Dashboard({
     if (step) {
       event.preventDefault()
       const from = drag?.id === widget.id ? drag.target : boxOf(widget)
-      preview(widget.id, shift(from, mode, columns, step[0]!, step[1]!))
+      preview(widget.id, mode, shift(from, mode, columns, step[0]!, step[1]!))
     } else if (event.key === 'Enter' && drag) {
       event.preventDefault()
       save(drag)
@@ -241,20 +276,32 @@ export function Dashboard({
       <ErrorMessage error={error} />
       <p className="sr-only" role="status">
         {dragged &&
-          `Column ${dragged.x + 1}, row ${dragged.y + 1}, ${dragged.w} wide, ${dragged.h} high. Press Enter to save or Escape to cancel.`}
+          t(
+            'Column {column}, row {row}, {width} wide, {height} high. Press Enter to save or Escape to cancel.',
+            { column: dragged.x + 1, row: dragged.y + 1, width: dragged.w, height: dragged.h },
+          )}
       </p>
-      <ul ref={grid} className="deck-grid" data-editing={editing || undefined}>
+      <ul
+        ref={grid}
+        className="deck-grid"
+        data-editing={editing || undefined}
+        data-to-edge={toEdge || undefined}
+      >
         {widgets.map((widget, index) => {
           const box = editing
             ? (layout.find((candidate) => candidate.id === widget.id) ?? widget[field])
-            : { ...widget[field], y: tops[index]!, h: spans[index]! }
-          const name = widget.title || widget.type
+            : { ...shown[index]!, y: tops[index]! }
+          const name =
+            widget.title ||
+            translateSetting(widget.type.charAt(0).toUpperCase() + widget.type.slice(1))
           return (
             <li
               key={widget.id}
               className="deck-widget pds-card"
               data-widget={widget.id}
-              data-height={widget.height}
+              // One that fills the page does it by being given that height.
+              data-height={widget.height === 'fit' ? 'fit' : 'fixed'}
+              data-grows={growsOnPhone(widget) || undefined}
               data-style={widget.style}
               tabIndex={-1}
               hidden={!editing && heights[widget.id] === 0}
@@ -274,18 +321,13 @@ export function Dashboard({
                   onEdit={() => setOpened(widget)}
                 />
               )}
-              {widget.title && !ownTitles.has(widget.type) && (
-                <Heading icon={widget.icon} colour={widget.colour}>
-                  {widget.title}
-                </Heading>
-              )}
-              <WidgetBody widget={widget} />
+              <WidgetContent widget={widget} />
               {editing && (
                 <button
                   {...handleProps(widget, 'resize')}
                   className="deck-handle deck-resize"
-                  aria-label={`Resize ${name}. Use the arrow keys.`}
-                  title="Resize"
+                  aria-label={t('Resize {name}. Use the arrow keys.', { name })}
+                  title={t('Resize')}
                 >
                   <svg viewBox="0 0 16 16" aria-hidden="true" className="deck-icon">
                     <path d="M12 5 5 12M12 9.5 9.5 12" />
@@ -300,23 +342,6 @@ export function Dashboard({
         <EditWidgetDialog widget={opened} dashboards={dashboards} onClose={() => setOpened(null)} />
       )}
     </>
-  )
-}
-
-function WidgetBody({ widget }: { widget: Widget }) {
-  const Component = widgetComponents[widget.type]
-  return (
-    <div className="deck-widget-body">
-      <div className="deck-widget-content">
-        {Component ? (
-          <Boundary>
-            <Component widget={widget} />
-          </Boundary>
-        ) : (
-          <p className="pds-hint">This widget’s module is no longer part of the deck.</p>
-        )}
-      </div>
-    </div>
   )
 }
 
@@ -341,20 +366,20 @@ function WidgetTools({
 
   return (
     <>
-      <div className="flex gap-1" role="group" aria-label={`Change ${name}`}>
+      <div className="deck-widget-tools" role="group" aria-label={t('Change {name}', { name })}>
         <button
           {...moveProps}
           className="deck-handle deck-move"
-          aria-label={`Move ${name}. Use the arrow keys.`}
-          title="Move"
+          aria-label={t('Move {name}. Use the arrow keys.', { name })}
+          title={t('Move')}
         >
           <Move aria-hidden="true" className="deck-button-icon" />
         </button>
         <button
           type="button"
           className="deck-handle"
-          aria-label={`Edit ${name}`}
-          title="Edit"
+          aria-label={t('Edit {name}', { name })}
+          title={t('Edit')}
           onClick={onEdit}
         >
           <Pencil aria-hidden="true" className="deck-button-icon" />
@@ -362,8 +387,8 @@ function WidgetTools({
         <button
           type="button"
           className="deck-handle"
-          aria-label={`Delete ${name}`}
-          title="Delete"
+          aria-label={t('Delete {name}', { name })}
+          title={t('Delete')}
           disabled={busy}
           onClick={remove}
         >

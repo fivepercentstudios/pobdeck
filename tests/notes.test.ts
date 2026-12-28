@@ -8,11 +8,41 @@ const add = async (input: object) => (await run('notes_add', input)).note
 
 describe('pages', () => {
   it('keeps a quick note as only its text', async () => {
-    const note = await add({ text: '# Shopping\nMilk' })
-    expect(note).toMatchObject({ title: '', parent: null, icon: '', cover: null })
+    const note = await add({ text: 'Shopping\nMilk' })
+    expect(note).toMatchObject({
+      title: '',
+      text: 'Shopping\nMilk',
+      parent: null,
+      icon: '',
+      cover: null,
+    })
     const { pages } = await run('notes_list', { outline: true })
     expect(pages).toMatchObject([{ id: note.id, title: 'Shopping', parent: null }])
     expect(pages[0]).not.toHaveProperty('text')
+  })
+
+  it('uses the heading that a new note starts with as its title, if it has none', async () => {
+    const file = { text: '# SOUL.md\n\n_Hello_\n\n# Next' }
+    const lifted = { title: 'SOUL.md', text: '_Hello_\n\n# Next' }
+    expect(await add(file)).toMatchObject(lifted)
+    expect(await add({ ...file, title: '' })).toMatchObject(lifted)
+    expect(await add({ text: '# Only this' })).toMatchObject({ title: 'Only this', text: '' })
+    for (const text of ['## Smaller\nx', 'First\n\n# Later', '#tag']) {
+      expect(await add({ text })).toMatchObject({ title: '', text })
+    }
+    const long = `# ${'x'.repeat(300)}`
+    expect((await add({ text: long })).text).toBe(long)
+  })
+
+  it('leaves the heading where it is in every other case', async () => {
+    const text = '# SOUL.md\n\nHello'
+    expect(await add({ text, title: 'Mine' })).toMatchObject({ title: 'Mine', text })
+    // The page saves while someone is still typing.
+    const typed = await add({ text, title: '', autosave: true })
+    expect(typed).toMatchObject({ title: '', text })
+    expect(await add({ text, daily: '2026-07-03' })).toMatchObject({ text })
+    const { note } = await run('notes_update', { id: typed.id, version: 1, text: `${text}!` })
+    expect(note).toMatchObject({ title: '', text: `${text}!` })
   })
 
   it('puts pages inside pages, and refuses a circle', async () => {
@@ -37,6 +67,29 @@ describe('pages', () => {
     let parent: string | null = null
     for (let depth = 0; depth < 10; depth++) parent = (await add({ title: 'x', parent })).id
     expect((await command('notes_add', { title: 'x', parent })).status).toBe(409)
+  })
+
+  it('counts the pages inside one that moves', async () => {
+    const chain = async (length: number) => {
+      const ids: string[] = []
+      for (let depth = 0; depth < length; depth++) {
+        ids.push((await add({ title: 'x', parent: ids.at(-1) ?? null })).id)
+      }
+      return ids
+    }
+    const [six, five, four] = [await chain(6), await chain(5), await chain(4)]
+    const move = (id: string) => command('notes_update', { id, version: 1, parent: six.at(-1) })
+    expect((await move(five[0]!)).status).toBe(409)
+    expect((await move(four[0]!)).status).toBe(200)
+  })
+
+  it('takes only the id of a picture as a cover', async () => {
+    await refused(
+      'notes_add',
+      { title: 'x', cover: '../../cdn-cgi/access/logout' },
+      400,
+      /images_list/,
+    )
   })
 
   it('deletes the pages inside too, and one undo restores them', async () => {
@@ -69,6 +122,7 @@ describe('pages', () => {
   it('needs a title or text, and a real icon', async () => {
     expect((await command('notes_add', { icon: '⭐' })).status).toBe(400)
     expect((await command('notes_add', { title: 'x', icon: 'hello' })).status).toBe(400)
+    expect((await command('notes_add', { title: 'x', icon: 'chef-hat' })).status).toBe(200)
     const note = await add({ text: 'x' })
     const emptied = await command('notes_update', { id: note.id, version: 1, text: '' })
     expect(emptied.status).toBe(400)

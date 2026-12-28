@@ -1,21 +1,22 @@
-# How POBdeck works
+# How BotDeck works
 
 The decisions behind the code, what was tested, and what is still open. For what it is meant to do, see the [requirements](PRD.md). To add to it, see [Modules](modules.md).
 
-Last updated 22 December 2026. The build plans and trial reports that this replaces are in the Git history.
+Last updated 26 December 2026. The build plans and trial reports that this replaces are in the Git history.
 
 ## The whole deck
 
-| Topic             | Decision                                                                                                                                                                                    |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Agent sign-in     | `/mcp` stays behind Access, with Managed OAuth. Never make it public: anyone could then read and write the deck.                                                                            |
-| Token checks      | `Cf-Access-Jwt-Assertion` is verified with `jose` on every data and MCP request: signature, issuer and audience.                                                                            |
-| MCP server        | `createMcpHandler` from `agents`: stateless, over streamable HTTP, with no Durable Object. `agents` needs one exact version of `@modelcontextprotocol/server`, so upgrade the two together. |
-| Commands          | Each has a name, a Zod schema, a read or write flag and a handler. The web API and the MCP tools are both made from that list.                                                              |
-| Tools             | There are 39. The aim is under 40, so that agents choose well. A test checks it.                                                                                                            |
-| Live updates      | The page asks for new activity every few seconds. Access does not support WebSockets when it is enabled per Worker.                                                                         |
-| Design system     | What the deck needs is copied into `src/styles`. The design system is private, so a stranger's build could not install it.                                                                  |
-| Local development | A separate entry file supplies a made-up identity. The deployed Worker never imports it, and a check on the build confirms that.                                                            |
+| Topic             | Decision                                                                                                                                                                                                                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agent sign-in     | `/mcp` stays behind Access, with Managed OAuth. Never make it public: anyone could then read and write the deck.                                                                                                                                                                                  |
+| Token checks      | `Cf-Access-Jwt-Assertion` is verified with `jose` on every data and MCP request: signature, issuer and audience.                                                                                                                                                                                  |
+| MCP server        | `createMcpHandler` from `agents`: stateless, over streamable HTTP, with no Durable Object. `agents` needs one exact version of `@modelcontextprotocol/server`, so upgrade the two together.                                                                                                       |
+| Commands          | Each has a name, a Zod schema, a read or write flag and a handler. The web API and the MCP tools are both made from that list.                                                                                                                                                                    |
+| Tools             | There are 39. The aim is under 40, so that agents choose well. A test checks it.                                                                                                                                                                                                                  |
+| Live updates      | The page asks for new activity every 3 seconds while somebody uses it or things change, then every 10 after a minute and every 30 after ten, because each time is a request. Access does not support WebSockets when it is enabled per Worker.                                                    |
+| Design system     | What the deck needs is copied into `src/styles`. The design system is private, so a stranger's build could not install it.                                                                                                                                                                        |
+| Local development | A separate entry file supplies a made-up identity. The deployed Worker never imports it, and a check on the build confirms that.                                                                                                                                                                  |
+| Name              | The project was called POBdeck until December 2026. The lower-case `pobdeck` stays in the repo, the Cloudflare resources, browser storage, file formats and old migrations, as changing it would cut existing decks off from their data. History shows the new name for what the deck did itself. |
 
 ## Changes and history
 
@@ -25,6 +26,18 @@ Last updated 22 December 2026. The build plans and trial reports that this repla
 - Permanent deletion is on the page only, a stated exception to the rules that agents can use every feature and every write is reversible. It removes the item and its history, and keeps a log entry with no content. A record type that is part of another sets `belongsTo`, so it goes too.
 - The page and the Worker share one set of layout rules, in `src/shared/grid.ts`, so agents read the positions the owner sees.
 - A move that pushes other widgets aside changes them too. Undoing it is refused if any of them has changed since.
+- Text and files can come from agents, feeds, other services and imports, so what they can cost has a limit. Patterns must not slow down on long runs of one letter, lists are cut before they are worked through, and the calendar counts its steps and stops. Text that would take seconds to read as Markdown is shown as it was typed.
+
+## Finding your way
+
+- Dashboards and pages are in a side bar, which folds to icons and starts folded where space is short. A phone has a bar along the bottom instead. This replaced a row of up to ten buttons above every page.
+- Each page starts with one short header that has only its own actions. The order of the pages is a setting, so agents can change it too.
+- History and Settings are pages with addresses, not dialogs, because both grew too long for one.
+- On a wide window, the chosen task or tracked item opens beside the list, which stays in use. Changes to a task there save by themselves, as they do in a note. Narrower windows use a dialog with a Save button.
+- What was opened last, whether the side bar is folded and which calendars are hidden are kept in the browser, not in the deck. They belong to one screen, and logging them would fill History.
+- The gallery draws real widgets from the owner's things, so what is chosen looks like what is added. A new deck gets made-up examples.
+- The order of the dashboards and the modules that are off are in the settings, so each change is one entry in History. A dashboard keeps its place while it is in the trash.
+- Agents are not offered the tools of a module that is off. The page can still run its commands, because hiding them there is tidiness and not security.
 
 ## Dashboards, widgets and themes
 
@@ -32,16 +45,19 @@ Last updated 22 December 2026. The build plans and trial reports that this repla
 - Deleting a dashboard leaves its widgets as they are, so restoring it brings them back.
 - Fun and Corporate are built in, with their values in `tokens.css`. The deck stores which theme is in use, and the colours of custom themes.
 - A custom theme sets eight colours each for light and dark, and round or square corners. Other shades are mixed from these. It is refused if text or buttons would be hard to see.
-- Custom HTML is served from `/frames/:id` in two nested sandboxed frames with their own content policy. The outer one stops the HTML from navigating itself to another site. Tested in Chromium only: fetch, images, pop-ups, frames and navigation to another address were all blocked.
-- The page's own policy allows frames from any `https` site, for embeds.
+- Custom HTML is served from `/frames/:id` in two nested sandboxed frames with their own content policy. The outer one stops the HTML from navigating itself to another site. Tested in Chromium only: fetch, images, pop-ups, frames and navigation to another address were all blocked. Not everything is: a script can add `<link rel="prerender">`, which Chromium requested in December 2026 whatever the policy said, and no header was found that stops it. So the HTML gets only what agents can read anyway.
+- The page's own policy allows frames from any `https` site, for embeds. An image address from an agent is fetched too. Both can carry text out of the deck, which the README says.
 - A dry run is part of the core, so every write has one, including those from modules.
 - `/mcp/read` lists only the read tools. Access gives both addresses the same sign-in.
 - A chart shows one set of numbers. Several sets on one chart wait until something needs them.
+- A countdown counts whole days by the owner's date, not hours. It says Today when the day comes, then counts the days since.
 - Widgets fit their content, because agents cannot see the page and guessed heights badly.
+- A widget that fills the page takes the columns free beside it and the height left in the window, less what is below it. With little height left, it keeps the size it was given. Dragging its corner chooses a size again. This is worked out in the page, so agents still see the size it was given.
+- A height that the owner chose is kept on phones, where the widget scrolls. Types that always have a fixed height grow there instead, because nobody chose for them to scroll.
 
 ## Notes
 
-- A page is a note with a title. Notes from before there were pages are unchanged, and quick notes still need only text.
+- A page is a note with a title. Notes from before there were pages are unchanged, and quick notes still need only text. A new note without a title takes it from the `#` heading that its text starts with, as an import does. The page's own saves do not, or the heading would move while it is being typed.
 - Block ids are made from each block's words, because Markdown has nowhere to keep them. With the note's version, that is enough to refuse an edit to a block that has changed.
 - **Saving.** A note saves shortly after typing stops, and closing the page keeps what is unsaved in the browser. Saves by one person to one note, close together, become one entry in History. A save that removes most of a note is an entry of its own, so it can be undone alone.
 - **Two writers.** Changes are merged block by block. If both changed the same block, the owner sees both and chooses.
@@ -50,6 +66,7 @@ Last updated 22 December 2026. The build plans and trial reports that this repla
 - **Daily notes** have ids made from their date, so two agents cannot make two for one day. There can be one template for them.
 - **Tasks from tick boxes** are linked to the note, but ticking one does not tick the other.
 - **Import and sharing.** The browser reads the files and adds each note with an id of its own choosing, so an import that stops part way can be carried on without duplicates. Something shared from a phone is shown first, and saved only when the owner says so.
+- **Display mode** tries sizes and columns until it finds the largest text that shows the whole note. Text never goes below about 12 pixels, so a longer note scrolls instead. It is a page with an address, `#/notes/its-id/display`, so agents can link to it. Full screen and keeping the screen awake are extras that some browsers refuse.
 - **Only the deck's own pictures are shown.** One from another site would tell that site when a note is read.
 
 ### Why Tiptap
@@ -102,12 +119,59 @@ With our conversion, the differences were in form only and no words were lost. `
 - Feed addresses are in a table of their own, with nothing in the history. Only the page can add a feed. Agents can do everything else, except delete for good or email the owner's agent.
 - Merging the three dashboard tools into `dashboard_edit` made room for the two calendar tools, so there are still 39.
 
+## Live data
+
+- A connection is a record with its name, how often to look and the names of what it reads. Its address, sign-in and paths are in a table of their own, with nothing in the history. Undo brings a deleted connection back, but cannot bring back an earlier address or key.
+- Only the page can add or change one. An agent that could change where a key is sent could take the key, so this is a stated exception to the rule that agents can use every feature. Agents use the values through `live_read` and the widgets.
+- A saved key stays with the origin it was entered for. Changing the origin needs the sign-in again, and a redirect to another origin is refused. Some services repeat the request in the reply, so a key found in one is replaced before it is saved, also where it is written as part of an address or of JSON.
+- Links in a reply often have the connection's own address in them. The page keeps them, so that they work. Agents and custom HTML get them without the address, what is read there, or anything in it that looks like a key.
+- The Worker keeps the whole last reply, and the page or agent takes the part it wants. So one request serves every widget, and the value picker shows the real reply.
+- Whoever first changes the row for a reading asks the service, and anyone else gets the last reply. This stops several open pages from asking at once.
+- Replies are read when something shows them, not on the schedule, because the free plan allows 10 ms of processing for each run. The exception is recorded values: up to 5 readings a run, taken in turn, and fewer if the replies are long, fail or have to be searched for many values. A deck that records more has points further apart.
+- Paths are our own small format, not JSONPath, which has several versions and filters that run expressions. The picker writes them, and prefers an item's id to its place in a list, because order often changes.
+- Custom HTML gets only the values named in its settings, passed in as messages through the outer frame, and only from connections shared with agents. The page asks for them with `forHtml`, and the Worker checks each time, so undo and older widgets are covered.
+- A new deck fills itself when the page first opens it, not in a migration, because only the page knows the owner's language. It happens only while the activity log is empty, so a deck in use never gets examples. Clearing them is an action of `dashboard_edit`, so there are still 39 tools.
+- The weather is part of this module and not one of its own, because it uses the same replies, timing and `live_read`. That needed no more tools or tables. A place stands for a reading, as `weather:at (53.96, -1.08)`.
+- A weather widget keeps its place as text with a position, `York, England, United Kingdom (53.96, -1.08)`, so the town is looked up once and there is no doubt which York it is. The deck rounds positions to two decimals, so that Open-Meteo is not told where someone lives.
+- Only the parts of a forecast that the deck uses are kept, after they are checked. Conditions are kept in English words, which the page translates.
+- Merging the two board tools into `task_board_edit` made room for `live_read`, so there are still 39.
+
+## Room
+
+- The room is drawn from code, with no models or pictures to load. Three.js loads only when a page shows a room.
+- The room itself is made in the [`muse-room`](https://github.com/paulobrien/muse-room) repo, which also has the website. `src/modules/room/muse-room` is an exact copy, so BotDeck builds without that repo. `npm run room:update` brings in a newer one, and a test fails if the copy was edited here.
+- A character is a JSON file of shapes, colours and joints, up to 50 KB. It can hold no code, address or picture, so a file from an agent cannot run or fetch anything.
+- It is a setting of the widget, so undo, history, export and the trash already cover it, and there are still 39 tools. Agents see only its name in most results, and get the file with `record_read`.
+- The directions for making one are long. `widget_types` gives them only when it is asked for that type.
+- The Worker checks that a file is well made. Checking how it looks takes seconds, too long for the free plan, so agents do that with the picture sheet. The website also measures it, away from the page.
+- It draws less finely on touch screens, and steps down by itself on a device that cannot keep up. There is no setting for this.
+- What can be clicked in the room that matters, such as a note, is also in its **More** menu, for a keyboard or a screen reader.
+- Only one room on a page is drawn at a time, and none while it is paused, off the screen or being arranged.
+- How it is viewed is kept in the browser, because it suits one screen. What it is asked to do in its menu lasts a minute, and on the website until it is changed.
+- The room is told what to show: the weather, tasks, and whether an agent is busy or has answered. It knows nothing of the deck. The widget reads these with the same commands as other widgets, and only when they are turned on.
+- An agent counts as busy for two minutes after its last change, as there is no sign of it before it changes something. A note stays for a day, or until it is opened.
+- Desk hours apply every day, in the owner's time zone.
+- The website has no server code or storage. A character stays in the visitor's browser, and in a file if they save it.
+
+## Comments
+
+- Comments are the main way to ask an agent for something from an item, because one that watches the history already sees them. Email is for agents that cannot. Both are off until the owner turns them on. A deck that had email addresses before there was a switch keeps sending.
+- They are one core record type, `comment`, and not a part of each module. A module sets `commentable` on a record type and puts `Comments` after its form.
+- Agents are told that a comment from the owner is a request, unlike all other text on the deck. So `from` is worked out from who created it, over the page or over MCP, and the words can never be changed. Marking one as dealt with, undo and restore all keep its author.
+- An agent with a question asks in its own chat, not in a comment, because the deck does not tell the owner that a comment has arrived. Comments are for what was asked and what was done.
+- An agent can mark the owner's comment as dealt with, but cannot make it wait again, by undo or restore either. Otherwise one could bring back a request that the owner had withdrawn, and other agents would act on it. An agent can turn comments on if it is asked to, as with every setting that is not an address or a key.
+- “Waiting” is what the deck can know. It cannot tell if an agent has read something.
+- They stay live when their item goes to the trash, and are left out until it comes back. If an agent brings it back, the owner's requests on it no longer wait.
+- Search leaves them out. `record_read` gives them with their item, and `deck_overview` lists those that wait.
+- `comment_edit` is always offered and refuses while comments are off, so turning them on does not need agents to reload their tools.
+- Merging `activity_get` into `activity_list` made room for `comment_edit`, so there are still 39 tools.
+
 ## Email to an agent
 
-- An agent such as Muse acts on email from addresses its owner has approved. So whoever can send from the deck can pass as the owner, and `agent_email_send` and `agent_email_update` are for the page only. Agents cannot undo a change to the addresses either.
-- The addresses are a record, so changing them is logged and can be undone. They are not secret, and an agent that reads the history can see them.
+- An agent with its own address acts on email from addresses its owner has approved. So whoever can send from the deck can pass as the owner, and `agent_email_send` and `agent_email_update` are for the page only. Agents cannot undo a change to the addresses either. The subject is always the same, and the text says that the item's title is only its name, because another agent or an imported file may have written it.
+- The addresses are a record, so changing them is logged and can be undone. They are not secret, but agents are not told them: the record cannot be read by an agent, and the history shows only that it changed.
 - The `send_email` binding needs no address or domain, so every deck deploys with it, and the addresses are set on the page. Without a domain, Cloudflare refuses at the time of sending, and the deck says what to do.
-- A sent email is in the log without its words. It changed no record, so it cannot be undone.
+- A sent email is in the log without its words or the title of the item. It changed no record, so it cannot be undone.
 - Cloudflare's own error messages can contain addresses, so only their codes are logged.
 
 ## Setup, updates and export
@@ -117,7 +181,13 @@ With our conversion, the differences were in form only and no words were lost. `
 - The ZIP is put together in the browser, so a deck with many pictures does not run into the free plan's processing limit.
 - A copy made by the deploy button may share no history with this repo, so the updater applies a difference instead of merging. The button copies the newest code, not the last release, so the updater first finds the published commit whose files match the copy best, and starts from that. `wrangler.jsonc` is combined setting by setting, because Cloudflare writes ids into every copy.
 - The updater was tried on a copy at an older release with a history of its own, a database id and a note in its database. It ended up the same as the new one, apart from its id, and the note was still there after the migrations. In December 2026 the workflow opened a pull request on GitHub, from 0.6.0 to 0.6.1, in a deck made with the deploy button.
-- `export_read`, `connection_check` and the three email commands are for the page only, so the number of tools is still 39.
+- `export_read`, `connection_check`, `comments_read` and the three email commands are for the page only, so the number of tools is still 39.
+
+## Languages
+
+The deck has a language setting. `LANGUAGES` in `src/shared/language.ts` lists them, and each has a file of words. The page loads the file before it draws, so people who use English download nothing extra. Whatever is missing shows in English. Dates and numbers follow the browser, unless the deck is set to a different language.
+
+French, German and Spanish cover the whole page, including the setup guide. French says “vous”; German and Spanish say “du” and “tú”. French is the list of what there is to translate, and a test keeps the others complete. A language can be marked `unfinished`, so that a browser set to it does not switch by itself. The Worker does not know the language: errors, history and widget descriptions reach the page in English, the history is saved that way, and the page looks up the translation. Agents always get English. Names that a new deck starts with, dates in note templates and the email to an agent also stay in English. No everyday speaker of any of the three has checked the wording yet.
 
 ## Installed on a phone
 
@@ -149,12 +219,25 @@ Run `npm run try:mcp:live -- https://your-deck.example.com` to test a deck.
 
 In December 2026 the button deployed the deck on a new Cloudflare account, and the setup guide appeared after signing in through Access. It was not timed. The copy had no `.github` folder, so the owner has to add the Update workflow by hand. GitHub lets an app add workflows only with a permission of its own, which is probably why.
 
+The button always makes a copy, so a fork is connected to Cloudflare directly, or deployed from a computer. Migrations run before `wrangler deploy`, which would otherwise make the database, so `npm run deploy` first makes it if it is missing (`scripts/ensure-database.mjs`). Wrangler makes the bucket itself. The token that Cloudflare makes for builds [cannot edit D1](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/#api-token), so the script says how to allow it. A first deployment from a fork has not been tried.
+
+### More decks in one account
+
+- **One Worker, database and bucket for each person,** instead of many owners in one database. A forgotten filter cannot show one person's things to another, and the app needs no change. Decks cannot share things.
+- **The list is a build variable,** `DECKS`, because the repo is public and the names may be people's.
+- **It is a step of its own, after the main deck is deployed.** Without the list it does nothing, so other copies deploy just as they did.
+- **A Cloudflare build overrides the name of the Worker.** Wrangler takes it from `WRANGLER_CI_OVERRIDE_NAME`, whatever its settings say, which would put another deck's database on the main deck. `scripts/deploy-decks.mjs` replaces it, and a test fails if Wrangler stops working that way.
+- Only known settings are copied, so a custom domain or added binding stays with the main deck. A Worker that has the name already must be connected to that deck's own database and bucket, or it is left alone.
+- In December 2026 a second deck was deployed twice from a computer, with that variable set as a build would set it. The live deck did not change, and the second kept its secret. It has not been tried in a Cloudflare build.
+
 ### Speed, accessibility and security
 
 - **2,000 notes of 10,000 characters:** on a local copy, a search took about a quarter of a second, and opening a note under a tenth. Typing took 10 to 44 ms a key with 2,000 notes in the sidebar. D1 has a full-text index, but it makes a database harder to export, so it is not used.
 - **Load time:** on a live deck, 0.55 to 0.7 seconds for the page and its first dashboard, and 2.05 the first time after a deployment. Measured before the Notes changes.
-- **Accessibility:** axe found no WCAG 2.2 AA problems it can detect, in light and dark, on a computer and a phone width. Nobody has tried it with a screen reader.
+- **Accessibility:** axe found no WCAG 2.2 AA problems it can detect, in light and dark, on a computer and a phone width. This was repeated on every page after the redesign of December 2026. Nobody has tried it with a screen reader.
 - **Security:** a review of the fifth release found no serious problems. The README says what an agent's sign-in can reach. A second review, of the whole deck in December 2026, found no way past the sign-in, no way to run code or reach private addresses, and no secret in a log or an answer.
+- **Weather:** in December 2026 it found towns and read forecasts from Open-Meteo.
+- **Live data:** in December 2026 it read Open-Meteo, GitHub and the US earthquake service, and signed in to a public test service with a token, a password, a key in the address and a key in a header. Home Assistant was only tried with made-up replies in the tests.
 - **Free plan:** tests count the database queries of the largest changes, such as deleting 50 tasks for good, and fail above 50.
 
 All browser tests were in Chromium.
@@ -163,9 +246,13 @@ All browser tests were in Chromium.
 
 - Set up a deck with an agent, using the prompt in the README. It has been read through by one agent, but not used.
 - Have a dot make a change. Record its name in the log, which callback address it used, and that it stays connected after its token is renewed.
+- Have an agent's hook find a comment and answer it.
 - Send an email from a live deck to an agent, and see it acted on.
+- Connect a real Home Assistant, and see how long a chart of recorded values takes on the free plan.
+- Try the room in Safari and Firefox and on a real phone, and have an agent change its character on a live deck.
 - Try Safari, Firefox, a screen reader, and typing on a real phone keyboard.
 - Check one work and one home calendar against their sources for a month, including repeats and a clock change.
 - Update a live deck to a release that changes the database.
+- Have French, German and Spanish speakers check the translations.
 - Import a deck's own export, which would make it a backup that can be restored.
 - A compact layout, module settings, and switching a module off.

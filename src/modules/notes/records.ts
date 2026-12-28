@@ -40,6 +40,7 @@ export const NOTE_ROOM = { max: MAX_PAGES, message: `A deck holds up to ${MAX_PA
 
 export const NOTE: RecordType<NoteData> = {
   name: 'note',
+  commentable: true,
   table: 'notes',
   schema: noteData,
   nested: true,
@@ -180,7 +181,13 @@ const parentInTrash = () =>
 /** Like `checkParent`, for pages that have been read. */
 export function checkPlace(pages: Page[], parent: string, children: string[]) {
   const around = new Map(pages.map((page) => [page.id, page.parent]))
-  let depth = 1
+  // What is inside them moves too.
+  const inside = Map.groupBy(pages, (page) => page.parent)
+  let levels = 0
+  for (let level = children; level.length > 0 && levels < MAX_DEPTH; levels++) {
+    level = level.flatMap((id) => (inside.get(id) ?? []).map((page) => page.id))
+  }
+  let depth = Math.max(1, levels)
   for (let at: string | null | undefined = parent; at; at = around.get(at), depth++) {
     if (children.includes(at)) {
       throw new CommandError('conflict', 'A page cannot go inside itself.')

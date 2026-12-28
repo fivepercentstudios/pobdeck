@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ok, refused } from './helpers.js'
+import { ok, refused, testEnv } from './helpers.js'
 
 interface Box {
   x: number
@@ -44,6 +44,39 @@ describe('several dashboards', () => {
     ])
     // Each starts from its own top left corner.
     expect((await read())[1]!.widgets[0]).toMatchObject({ title: 'B', position: { x: 0, y: 0 } })
+  })
+
+  it('can have an icon, which a new name keeps', async () => {
+    const { id } = await addDashboard('Work')
+    const change = (version: number, values: object) =>
+      ok<{ dashboard: { name: string; icon?: string } }>('dashboard_edit', {
+        action: 'update',
+        id,
+        version,
+        ...values,
+      })
+    expect((await change(1, { icon: 'work' })).dashboard).toMatchObject({ icon: 'work' })
+    expect((await change(2, { name: 'Office' })).dashboard).toMatchObject({
+      name: 'Office',
+      icon: 'work',
+    })
+    expect((await change(3, { icon: 'paw-print' })).dashboard).toMatchObject({ icon: 'paw-print' })
+    expect((await change(4, { icon: null })).dashboard).not.toHaveProperty('icon')
+    const target = { action: 'update', id, version: 5 }
+    await refused('dashboard_edit', target, 400, /name or an icon/)
+    await refused('dashboard_edit', { ...target, icon: 'paw-prnt' }, 400, /Similar: paw-print/)
+    await refused('dashboard_edit', { ...target, icon: '🐾' }, 400, /no icon called/)
+  })
+
+  it('keeps an icon that Lucide no longer has', async () => {
+    const { id } = await addDashboard('Work')
+    await testEnv.DB.prepare(
+      "UPDATE dashboards SET data = json_set(data, '$.icon', 'gone') WHERE id = ?",
+    )
+      .bind(id)
+      .run()
+    const { dashboards } = await ok<{ dashboards: { icon?: string }[] }>('deck_overview', {})
+    expect(dashboards.map(({ icon }) => icon)).toContain('gone')
   })
 
   it('can be renamed, and undone', async () => {

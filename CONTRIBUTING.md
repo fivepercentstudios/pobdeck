@@ -40,6 +40,22 @@ Follow [Work on the code](README.md#work-on-the-code) in the README. Everything 
 - **Use the design tokens** for colours, type and corners, and try your change in light and dark, on a phone width and with a keyboard.
 - **Nothing private in the repo.** That means no account or resource ids, secrets, real addresses or personal data, including in tests and screenshots.
 
+## Translations
+
+The page is written in English. Each other language has a file in `src/app/languages`, which gives its words for each piece of English. To correct one, change the text on the right. Keep names in curly brackets, such as `{count}`, as they are.
+
+To add a language:
+
+1. Add a line for it to `LANGUAGES` in `src/shared/language.ts`, with `unfinished: true` until all of it is done.
+2. Copy `fr.ts` to a file named with the language's code, such as `it.ts`. End it with `satisfies Translation`, which comes from `src/app/language.tsx`, so that it can leave things out. Those show in English. Remove `unfinished` once all of it is there.
+3. Translate the text on the right. Where there is a list of forms, such as `one` and `other`, use the ones [your language has](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html).
+
+A word after a bar, as in `None|priority`, says what the English is about. Leave it out of the translation. Languages written from right to left need changes to the layout first, so open an issue.
+
+Corrections from people who speak the language every day are especially welcome.
+
+New text for the page needs every language that is not marked `unfinished`, or `npm test` fails. If you do not speak one, put your best attempt and say so in the pull request.
+
 ## Send a pull request
 
 1. Fork the repo and make a branch.

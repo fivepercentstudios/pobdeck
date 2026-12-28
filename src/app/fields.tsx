@@ -1,5 +1,7 @@
+import { Check } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { LABEL_COLOURS, type LabelColour } from '../shared/colours.js'
+import { t, type Message } from './language.js'
 import { WEEKDAYS, type Weekday } from '../shared/dates.js'
 
 /** A label above a form control, which takes the id it is given. */
@@ -24,7 +26,7 @@ export function ColourLabel({ colour, children }: { colour: LabelColour; childre
   )
 }
 
-const COLOUR_NAMES: Record<LabelColour, string> = {
+const COLOUR_NAMES: Record<LabelColour, Message> = {
   grey: 'Grey',
   blue: 'Blue',
   green: 'Green',
@@ -57,14 +59,44 @@ export function ColourSelect({
     >
       {LABEL_COLOURS.map((colour) => (
         <option key={colour} value={colour}>
-          {COLOUR_NAMES[colour]}
+          {t(COLOUR_NAMES[colour])}
         </option>
       ))}
     </select>
   )
 }
 
-export const DAY_NAMES: Record<Weekday, string> = {
+/** The colours as buttons, for when seeing them matters. */
+export function ColourPicker({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: LabelColour
+  onChange: (colour: LabelColour) => void
+}) {
+  return (
+    <div role="group" aria-label={label} className="deck-swatches">
+      {LABEL_COLOURS.map((colour) => (
+        <button
+          key={colour}
+          type="button"
+          className="deck-swatch"
+          data-colour={colour}
+          aria-label={t(COLOUR_NAMES[colour])}
+          title={t(COLOUR_NAMES[colour])}
+          aria-pressed={colour === value}
+          onClick={() => onChange(colour)}
+        >
+          {colour === value && <Check aria-hidden="true" />}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export const DAY_NAMES: Record<Weekday, Message> = {
   mon: 'Mon',
   tue: 'Tue',
   wed: 'Wed',
@@ -97,7 +129,7 @@ export function WeekdayPicker({
             )
           }
         >
-          {DAY_NAMES[day]}
+          {t(DAY_NAMES[day])}
         </button>
       ))}
     </div>

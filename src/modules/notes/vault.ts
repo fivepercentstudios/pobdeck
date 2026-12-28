@@ -54,7 +54,7 @@ function join(folder: string, path: string): string {
   return parts.join('/')
 }
 
-const CODE = /(^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\2[^\n]*$|(`+)(?!`)[^\n]*?[^`\n]\3(?!`))/m
+const CODE = /(^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\2[^\n]*$|(?<!`)(`+)(?!`)[^\n]*?[^`\n]\3(?!`))/m
 /** Changes text but leaves code in it alone. */
 function outsideCode(text: string, change: (part: string) => string): string {
   let rest = text
@@ -149,8 +149,10 @@ const decode = (address: string) => {
   }
 }
 const inLabel = (text: string) => text.replace(/[\\[\]]/g, '\\$&')
-const LINK = /(!?)\[((?:\\.|[^\]\\])*)\]\((<[^>\n]+>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"\n]*")?\)/g
-const WIKI_LINK = /(!?)\[\[([^\]|\n]+)(?:\|([^\]\n]*))?\]\]/g
+// The limits keep looking for the end of each from taking long in a file with many starts.
+const LINK =
+  /(!?)\[((?:\\.|[^[\]\\]){0,1000})\]\((<[^>\n]{1,2000}>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"\n]*")?\)/g
+const WIKI_LINK = /(!?)\[\[([^[\]|\n]{1,1000})(?:\|([^\]\n]{0,1000}))?\]\]/g
 
 /**
  * Turns the files into notes, with the same ids each time it is asked. `addressOf` gives where a
@@ -229,11 +231,17 @@ export class VaultReader {
   read(addressOf: (picture: string) => string | undefined = () => undefined): Vault {
     const used = new Set<string>()
     const tooLong: string[] = []
+    const leftOut = (path: string) => {
+      tooLong.push(path)
+      return `This note was too long to import. It is in the file \`${path.replaceAll('`', '')}\`.`
+    }
     const notes = this.#files.map(({ path }): ImportedNote => {
       const { id, title, parent } = this.#notes.get(path)!
       const { tags, rest, ...file } = this.#read.get(path)!
       const heading = readFile('', file.text)
       const body = heading.title === title ? heading.text : file.text.trim()
+      if (body.length > MAX_TEXT)
+        return { id, title, text: leftOut(path), parent, tags: tidyTags(tags) }
       const found = [...tags]
       let text = outsideCode(body, (part) => {
         for (const [, tag] of part.matchAll(INLINE_TAG)) found.push(tag!)
@@ -241,8 +249,7 @@ export class VaultReader {
       })
       if (rest) text = `${text}\n\n\`\`\`yaml\n${rest}\n\`\`\``.trim()
       if (text.length > MAX_TEXT) {
-        tooLong.push(path)
-        text = `This note was too long to import. It is in the file \`${path.replaceAll('`', '')}\`.`
+        text = leftOut(path)
       }
       return { id, title, text, parent, tags: tidyTags(found) }
     })
@@ -330,7 +337,7 @@ export function writeVault(notes: ExportedNote[], pictures: Map<string, string>)
     const used = new Set<string>()
     for (const note of inside.get(parent) ?? []) {
       if (paths.has(note.id)) continue
-      const words = note.title || withoutMarks(note.text).trim().split('\n')[0]!
+      const words = note.title || withoutMarks(note.text.slice(0, 300)).trim().split('\n')[0]!
       const name = withoutType(fileName(words))
       // Windows treats names that differ only in case as the same.
       let own = name

@@ -1,5 +1,6 @@
-import type { z } from 'zod'
+import { z } from 'zod'
 import type { Command, CommandContext } from './commands/define.js'
+import type { Say } from '../shared/examples.js'
 import type { Style } from '../shared/look.js'
 import type { RecordType } from './commands/store.js'
 
@@ -22,6 +23,17 @@ export interface WidgetType {
   settings: z.ZodObject
   /** A short label for the activity log, for widgets without a title. */
   label?(settings: Record<string, unknown>): string
+  /** Its settings for agents that read a whole deck, if one of them can be very long. */
+  brief?(settings: Record<string, unknown>): Record<string, unknown>
+  /** Directions that are too long for the description. Agents get them by asking for this type. */
+  guide?(): string
+}
+
+export interface Example {
+  type: RecordType
+  /** Starts with `EXAMPLE`, unless it is something every deck has, which this then changes. */
+  id: string
+  data: object
 }
 
 /** What a folder in `src/modules` provides. See docs/modules.md. */
@@ -40,12 +52,30 @@ export interface DeckModule {
   changeMarker?(db: D1Database): Promise<string>
   /** A small summary for `deck_overview`. */
   overview?(context: CommandContext): Promise<Record<string, unknown>>
+  /** Records that show a new deck off, with the words from `src/shared/examples.ts`. */
+  examples?(context: { say: Say; today: string }): Example[]
 }
 
 /** Keeps the module's own types while checking them against the contract. */
 export function defineModule(module: DeckModule): DeckModule {
   return module
 }
+
+export const example = <Data extends object>(
+  type: RecordType<Data>,
+  id: string,
+  data: Data,
+): Example => ({ type: anyRecord(type), id, data })
+
+/**
+ * A setting called `overflow`, for a list that can be longer than its widget. The page draws the
+ * button, and `more` in the module's `ui.tsx` says where it goes.
+ */
+export const overflow = z
+  .enum(['scroll', 'more'])
+  .default('scroll')
+  .describe('Only matters when the widget has a chosen height. More opens the full page.')
+  .meta({ title: 'If it does not all fit', labels: { scroll: 'Scroll', more: 'More button' } })
 
 /** Hides a record type's data type, so that different ones fit in one list. */
 export const anyRecord = <Data extends object>(type: RecordType<Data>) =>

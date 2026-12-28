@@ -1,3 +1,4 @@
+import { counted } from '../../worker/commands/text.js'
 import { z } from 'zod'
 import { LABEL_COLOURS } from '../../shared/colours.js'
 import { addDays, WEEKDAYS } from '../../shared/dates.js'
@@ -25,6 +26,7 @@ import {
   readHabits,
   readHistory,
   type StoredHabit,
+  MAX_STREAK_DAYS,
 } from './records.js'
 import { countIn, isScheduled } from './streaks.js'
 
@@ -323,11 +325,18 @@ export const habitsCheckIn = defineWrite({
     }
 
     const days = checkIns.filter(({ onTrack }) => onTrack === undefined)
+    const earliest = addDays(today, -MAX_STREAK_DAYS)
     const wanted = days.map(({ habit, date = today, count }) => {
       if (date > today) {
-        throw new CommandError('invalid_input', `${date} has not happened yet. Today is ${today}.`)
+        throw new CommandError('invalid_input', '{date} has not happened yet. Today is {today}.', {
+          date,
+          today,
+        })
       }
       const { name, every, target } = habits.get(habit)!.data
+      if (date < earliest && count !== 0) {
+        throw new CommandError('invalid_input', '{date} is too long ago.', { date })
+      }
       return { habit, name, date, count: count ?? (every === 'week' ? 1 : target) }
     })
     const keys = wanted.map(({ habit, date }) => checkInId(habit, date))
@@ -362,10 +371,12 @@ export const habitsCheckIn = defineWrite({
       throw new CommandError('conflict', 'That is already recorded, so nothing was changed.')
     }
     const cleared = wanted.length > 0 && wanted.every(({ count }) => count === 0)
-    const what = checkIns.length === 1 ? 'a check-in' : `${checkIns.length} check-ins`
+    const count = checkIns.length
     const latest = changed ? await readHistory(db, settled, today, wanted) : histories
     return {
-      summary: `${cleared ? 'Cleared' : 'Recorded'} ${what}`,
+      summary: cleared
+        ? counted(count, 'Cleared a check-in', 'Cleared {count} check-ins')
+        : counted(count, 'Recorded a check-in', 'Recorded {count} check-ins'),
       result: { habits: latest.map((history) => measure(history, today)) },
     }
   },

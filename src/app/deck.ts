@@ -1,5 +1,16 @@
 import { createContext, useContext, useEffect, useState, type ComponentType } from 'react'
-import { CommandFailure, runCommand, type Widget } from './api.js'
+import type { LucideIcon } from 'lucide-react'
+import type { PageName } from '../shared/pages.js'
+import type { IconName } from '../shared/icons.js'
+import type { Message } from './language.js'
+import {
+  CommandFailure,
+  runCommand,
+  type DashboardData,
+  type Settings,
+  type WaitingComment,
+  type Widget,
+} from './api.js'
 
 interface DeckState {
   /** Changes whenever anything in the deck does. */
@@ -8,16 +19,30 @@ interface DeckState {
   today: string
   /** Loads the latest deck. Call it after a command that writes. */
   refresh: () => Promise<void>
+  /** Null until the deck has loaded. */
+  settings: Settings | null
+  dashboards: DashboardData[]
+  /** None while comments are off. */
+  waitingComments: WaitingComment[]
+  /** Opens search. */
+  search: () => void
 }
 
 export const DeckContext = createContext<DeckState>({
   revision: 0,
   today: '',
   refresh: async () => {},
+  settings: null,
+  dashboards: [],
+  waitingComments: [],
+  search: () => {},
 })
 export const useDeck = () => useContext(DeckContext)
 
 const RETRY_MS = 10_000
+
+/** Made-up answers to commands, for showing widgets that have nothing of the owner's to show. */
+export const SampleContext = createContext<Record<string, (input: any) => unknown> | null>(null)
 
 /** Runs a read command, and again whenever the deck changes or a new day starts. */
 export function useCommand<Result>(name: string, input: object = {}) {
@@ -26,8 +51,10 @@ export function useCommand<Result>(name: string, input: object = {}) {
   const [error, setError] = useState<Error | null>(null)
   const [tries, setTries] = useState(0)
   const body = JSON.stringify(input)
+  const sample = useContext(SampleContext)?.[name]
 
   useEffect(() => {
+    if (sample) return
     let current = true
     let timer: ReturnType<typeof setTimeout> | undefined
     runCommand<Result>(name, JSON.parse(body)).then(
@@ -50,7 +77,8 @@ export function useCommand<Result>(name: string, input: object = {}) {
       current = false
       clearTimeout(timer)
     }
-  }, [name, body, revision, today, tries])
+  }, [name, body, revision, today, tries, sample])
+  if (sample) return { data: sample(input) as Result, error: null, code: null }
   return {
     data,
     error: error && error.message,
@@ -58,21 +86,86 @@ export function useCommand<Result>(name: string, input: object = {}) {
   }
 }
 
+export interface Badge {
+  count: number
+  /** Says what is counted, such as “3 due”. */
+  label: string
+}
+
 export interface ModuleScreen {
-  name: string
-  title: string
-  /** `path` is what follows the name in the address, such as `board` in `#/tasks/board`. */
+  name: PageName
+  title: Message
+  icon: LucideIcon
+  /**
+   * `path` is what follows the name in the address, such as `board` in `#/tasks/board`. It starts
+   * with a `PageHeader`.
+   */
   component: ComponentType<{ path: string }>
-  /** True if it uses the whole width of the window. */
-  wide?: boolean
+  /** How many things there need the owner, for the side bar. */
+  useBadge?: () => Badge | null
+  /** True if it fills the window with panes that scroll by themselves. */
+  fills?: boolean
+}
+
+/** A section of the Settings page, at `#/settings/name`. */
+export interface SettingsSection {
+  name: string
+  title: Message
+  icon: LucideIcon
+  component: ComponentType
+}
+
+export type GalleryGroup =
+  | 'Calendar'
+  | 'Tasks and habits'
+  | 'Notes'
+  | 'Tracker'
+  | 'Live data'
+  | 'Words and numbers'
+  | 'Pictures'
+  | 'Web pages and code'
+
+/** How the page for choosing a widget shows one type of it. */
+export interface GalleryEntry {
+  group: GalleryGroup
+  /** A few words for the owner. The description in `module.ts` is for agents. */
+  about: Message
+  /** Stands for it if there is nothing to show. */
+  icon: IconName
+  /** Puts it among those suggested, lowest first. */
+  suggested?: number
+  /** Settings for its picture, given what `own` found. */
+  settings?: (own: any) => Record<string, unknown>
+  /** The owner's things that its picture shows, and made-up ones for when there are none. */
+  own?: {
+    command: string
+    input: (today: string) => object
+    isEmpty: (data: any) => boolean
+    /** By the name of each command that the widget runs. */
+    sample?: (today: string) => Record<string, (input: any) => unknown>
+  }
+  /** In place of a picture of what is being set up, for a type that cannot show one. */
+  noPreview?: Message
 }
 
 /** What a module's `ui.tsx` exports: a component for each of its widget types. */
 export interface ModuleUi {
+  /** What the owner knows it as, if it has no page and no part of Settings. */
+  title?: Message
   // Each component knows the settings of its own type, which the Worker has checked.
   widgets?: Record<string, ComponentType<{ widget: Widget<any> }>>
+  /** How each of its widget types looks where the owner chooses one. */
+  gallery?: Record<string, GalleryEntry>
+  /** For widget types with an `overflow` setting, the address of the page that has everything. */
+  more?: Record<string, (settings: any) => string>
   /** Widget types that draw their own title, or none. */
   ownTitle?: string[]
+  /** Its part of the Settings page. */
+  settings?: SettingsSection
+  /** Shows values from other services by the names given to them, for custom HTML. */
+  useNamedValues?: (wanted: NamedValue[]) => Record<string, unknown>
+  /** The weather where the owner is, for pictures. Null if it is not known or not wanted. */
+  useSky?: (wanted: boolean) => Sky | null
   /** A page of its own at `#/name`, linked beside the dashboards. */
   screen?: ModuleScreen
   /** How the search palette opens each of its record types, by name. */
@@ -87,10 +180,25 @@ export interface ModuleUi {
   addPicture?: (file: File) => Promise<string>
   /** Makes a task of some words in a text, and says where it is. */
   makeTask?: (title: string, notes: string) => Promise<string>
+  /** What it has for a date, shown beside the calendar. Nothing when there is nothing. */
+  dayItems?: ComponentType<{ date: string }>
   /** Its page for a date, linked from the calendar. */
-  dayPage?: { label: string; address: (date: string) => string }
+  dayPage?: { label: Message; address: (date: string) => string }
   /** Files for the download of everything, in a form that other apps can use. */
   exportFiles?: ExportFiles
+}
+
+export interface Sky {
+  weather: 'clear' | 'cloud' | 'rain' | 'snow' | 'fog' | 'storm'
+  /** Whether it is in the southern half of the world, where summer is in December. */
+  south: boolean
+}
+
+/** A value in what another service says: which reading, and where in its reply. */
+export interface NamedValue {
+  name: string
+  reading: string
+  value: string
 }
 
 export interface ExportedRecord {
@@ -105,7 +213,7 @@ export type ExportFiles = (
 ) => { path: string; text: string }[]
 
 export interface LinkTargets {
-  label: string
+  label: Message
   load: () => Promise<{ title: string; address: string }[]>
   /** Adds one. The address is known at once, and `done` says when it is there. */
   create?: (title: string) => { address: string; done: Promise<unknown> }
@@ -117,10 +225,12 @@ export type SettingEditor = ComponentType<{
   value: string
   onChange: (value: string) => void
   required: boolean
+  /** In a settings form, the settings beside it and those around the list it is in. */
+  values?: Record<string, unknown>
 }>
 
 export interface ResultType {
-  label: string
+  label: Message
   /** Shows one record. Open while it is on the page. */
   dialog?: ComponentType<{ id: string; onClose: () => void }>
   /** In place of a dialog: the address of the record's own page. */
@@ -128,8 +238,7 @@ export interface ResultType {
 }
 
 export interface QuickAdd {
-  /** Such as “Add task”. */
-  label: string
+  /** Such as “Add task”. */ label: Message
   /** Lower comes first. Enter adds the first when nothing is found. */
   order: number
   maxLength: number

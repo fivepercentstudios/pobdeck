@@ -1,9 +1,12 @@
+import { plural, t } from '../language.js'
 import { Extension } from '@tiptap/core'
 import { Slice } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
 import { EditorContent, useEditor, type Editor } from '@tiptap/react'
 import { useEffect, useImperativeHandle, useRef, useState, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { ErrorMessage } from '../action.js'
+import { isTooHard } from '../../shared/markdown-tree.js'
 import { merge } from '../../shared/merge.js'
 import { addPicture, linkTargets, makeTask } from '../modules.js'
 import { blockAround, linkTick, moveBlock } from './block-actions.js'
@@ -38,6 +41,8 @@ export interface RichTextProps {
   autoFocus?: boolean
   /** Without a box around it, for text that has the page to itself. */
   seamless?: boolean
+  /** Where the formatting buttons go, if not above the text. Null until it is there. */
+  tools?: HTMLElement | null | undefined
   /** Filled in with ways to move around the text. */
   handle?: RefObject<RichTextHandle | null>
 }
@@ -81,7 +86,7 @@ function replaceText(editor: Editor, markdown: string) {
 /** Loaded once for each time the editor opens, as it is asked for at every letter. */
 async function loadTargets(): Promise<LinkTarget[]> {
   try {
-    return (await Promise.all(linkTargets.map(({ load }) => load()))).flat()
+    return (await Promise.all(linkTargets().map(({ load }) => load()))).flat()
   } catch (error) {
     console.error('Could not list what to link to', error)
     return []
@@ -107,6 +112,7 @@ export default function RichText({
   maxLength,
   autoFocus,
   seamless = false,
+  tools,
   handle,
   from,
 }: RichTextProps) {
@@ -126,13 +132,13 @@ export default function RichText({
   const [adding, setAdding] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
   const targets = useRef<Promise<LinkTarget[]>>(null)
-  const creator = linkTargets.find(({ create }) => create)?.create
+  const creator = linkTargets().find(({ create }) => create)?.create
   const listener = useRef<MenuListener>({
     show: setMenu,
     handleKey: () => false,
     openLink: () => setBox('link'),
     openPicture: () => setBox('picture'),
-    hasPictures: addPicture !== undefined,
+    hasPictures: addPicture() !== undefined,
     linkTargets: () => (targets.current ??= loadTargets()),
     createTarget:
       creator &&
@@ -192,7 +198,8 @@ export default function RichText({
       },
       // Pasted Markdown arrives formatted. Pasting without formatting leaves it as it is.
       clipboardTextParser: (text, _context, plain, view) => {
-        const node = plain
+        const isPlain = plain || text.length > maxLength || isTooHard(text)
+        const node = isPlain
           ? {
               type: 'doc',
               content: text.split(/\r?\n/).map((line) => ({
@@ -241,7 +248,7 @@ export default function RichText({
     return { at: () => at, stop: () => editor.off('transaction', move) }
   }
 
-  const make = makeTask
+  const make = makeTask()
   const toTask =
     from && make
       ? (position: number) =>
@@ -262,13 +269,14 @@ export default function RichText({
 
   /** Uploads pictures, then puts them where they were dropped, which may have moved by then. */
   async function addAll(files: File[], position: number) {
-    if (!addPicture) return
+    const add = addPicture()
+    if (!add) return
     const place = follower(position)
     setProblem(null)
     setAdding((count) => count + files.length)
     for (const file of files) {
       try {
-        const address = await addPicture(file)
+        const address = await add(file)
         if (!editor.isDestroyed) insertPicture(address, place.at())
       } catch (error) {
         setProblem((error as Error).message)
@@ -353,9 +361,10 @@ export default function RichText({
     [editor],
   )
 
+  const toolbar = <Toolbar editor={editor} box={box} setBox={setBox} toTask={toTask} />
   return (
     <div className="deck-rich-text">
-      <Toolbar editor={editor} box={box} setBox={setBox} toTask={toTask} />
+      {tools === undefined ? toolbar : tools && createPortal(toolbar, tools)}
       <div className="deck-editor" data-seamless={seamless || undefined}>
         <EditorContent editor={editor} />
         {seamless && <BlockHandle editor={editor} toTask={toTask} />}
@@ -364,7 +373,7 @@ export default function RichText({
       {box && (
         <Floating
           at={() => selectionBox(editor)}
-          label={box === 'link' ? 'Link' : 'Picture'}
+          label={t(box === 'link' ? 'Link' : 'Picture')}
           onLeave={() => setBox(null)}
         >
           {box === 'link' ? (
@@ -382,12 +391,16 @@ export default function RichText({
         <TypingMenu key={menu.query} menu={menu} listener={listener.current} editor={editor} />
       )}
       <p className="pds-hint" role="status" hidden={adding === 0}>
-        {adding > 0 && (adding === 1 ? 'Adding a picture…' : `Adding ${adding} pictures…`)}
+        {adding > 0 && plural(adding, 'Adding a picture…', 'Adding {count} pictures…')}
       </p>
       <ErrorMessage error={problem} />
       {length > maxLength && (
         <p className="pds-alert pds-tone-destructive" role="alert">
-          This is {(length - maxLength).toLocaleString()} characters too long to save.
+          {plural(
+            length - maxLength,
+            'This is one character too long to save.',
+            'This is {count} characters too long to save.',
+          )}
         </p>
       )}
     </div>

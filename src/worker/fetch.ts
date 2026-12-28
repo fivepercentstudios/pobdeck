@@ -5,6 +5,13 @@ const TIMEOUT_MS = 10_000
 
 const refuse = (message: string) => new CommandError('invalid_input', message)
 
+export interface Problems {
+  /** With the {count} that the site answered. */
+  refused: string
+  failed: string
+  tooLarge: string
+}
+
 /** Public web addresses only: no other ports, sign-in details, bare IP addresses or local names. */
 export function checkAddress(address: string | URL): URL {
   const url = new URL(address)
@@ -32,19 +39,19 @@ export function checkAddress(address: string | URL): URL {
 export async function fetchPublic(
   address: string,
   {
-    what,
+    says,
     accept,
     maxBytes,
-    onRefused,
     headers = {},
+    secret = false,
   }: {
-    /** Such as “image”, for error messages. */
-    what: string
+    /** What to say if it cannot be read. Written out, so that the page can translate them. */
+    says: Problems
     accept: string
     maxBytes: number
-    /** Advice if the site refuses. */
-    onRefused: string
     headers?: Record<string, string>
+    /** True if the request has a key in it, so it must not follow a redirect to another site. */
+    secret?: boolean
   },
 ): Promise<{ bytes: Uint8Array | null; headers: Headers }> {
   const signal = AbortSignal.timeout(TIMEOUT_MS)
@@ -54,36 +61,45 @@ export async function fetchPublic(
       const response = await fetch(url, {
         redirect: 'manual',
         signal,
-        headers: { Accept: accept, 'User-Agent': 'POBdeck', ...headers },
+        headers: { Accept: accept, 'User-Agent': 'BotDeck', ...headers },
       })
       if (response.status === 304) return { bytes: null, headers: response.headers }
       const next = response.headers.get('Location')
       if (response.status >= 300 && response.status < 400 && next) {
         await response.body?.cancel()
-        url = checkAddress(new URL(next, url))
+        const to = checkAddress(new URL(next, url))
+        if (secret && to.origin !== url.origin) {
+          throw refuse(
+            'The site sent the deck to another one, so it stopped, to keep your key safe.',
+          )
+        }
+        url = to
         continue
       }
       if (!response.ok || !response.body) {
         await response.body?.cancel()
-        throw refuse(`The site answered with status ${response.status}. ${onRefused}`)
+        throw new CommandError('invalid_input', says.refused, { count: response.status })
       }
-      return { bytes: await readUpTo(response.body, maxBytes, what), headers: response.headers }
+      return {
+        bytes: await readUpTo(response.body, maxBytes, says.tooLarge),
+        headers: response.headers,
+      }
     }
   } catch (error) {
     if (error instanceof CommandError) throw error
-    throw refuse(`The ${what} could not be downloaded from that address.`)
+    throw refuse(says.failed)
   }
   throw refuse('That address redirects too many times.')
 }
 
-async function readUpTo(body: ReadableStream<Uint8Array>, limit: number, what: string) {
+async function readUpTo(body: ReadableStream<Uint8Array>, limit: number, tooLarge: string) {
   const chunks: Uint8Array[] = []
   let size = 0
   for await (const chunk of body) {
     size += chunk.byteLength
     // Leaving the loop cancels the download.
     if (size > limit) {
-      throw refuse(`This ${what} is too large. It can be up to ${limit / 1024 / 1024} MB.`)
+      throw refuse(tooLarge)
     }
     chunks.push(chunk)
   }

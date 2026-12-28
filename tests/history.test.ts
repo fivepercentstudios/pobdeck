@@ -173,20 +173,55 @@ describe('history', () => {
   it('shows what a change replaced', async () => {
     const added = await add('First')
     const edited = await edit(added, 'Second')
-    expect(await ok('activity_get', { id: edited.activityId })).toMatchObject({
-      activity: {
-        changes: [
-          {
-            version: 2,
-            title: 'Second',
-            before: { data: { text: 'First' }, inTrash: false },
-            after: { data: { text: 'Second' }, inTrash: false },
-          },
-        ],
-      },
+    expect(await ok('activity_list', { id: edited.activityId })).toMatchObject({
+      activity: [
+        {
+          changes: [
+            {
+              version: 2,
+              title: 'Second',
+              before: { data: { text: 'First' }, inTrash: false },
+              after: { data: { text: 'Second' }, inTrash: false },
+            },
+          ],
+        },
+      ],
     })
-    expect(await ok('activity_get', { id: added.activityId })).toMatchObject({
-      activity: { changes: [{ before: null }] },
+    expect(await ok('activity_list', { id: added.activityId })).toMatchObject({
+      activity: [{ changes: [{ before: null }] }],
     })
+  })
+})
+
+it('shows what the deck set up itself under the name the project has now', async () => {
+  const actor = JSON.stringify({ subject: 'pobdeck', name: 'POBdeck', via: 'ui', client: null })
+  await testEnv.DB.prepare(
+    "INSERT INTO activity (id, command, summary, actor, created_at) VALUES ('old', 'setup', 'Set up', ?1, '2026-12-21T10:00:00.000Z')",
+  )
+    .bind(actor)
+    .run()
+  const { activity } = await ok<{ activity: { id: string; by: { name: string } }[] }>(
+    'activity_list',
+    {},
+  )
+  expect(activity.find(({ id }) => id === 'old')?.by.name).toBe('BotDeck')
+})
+
+describe('the activity list', () => {
+  it('can be narrowed to who made a change and to what, and goes further back', async () => {
+    const actor = JSON.stringify({ subject: 'a', name: 'Sam', via: 'mcp', client: 'Helper' })
+    await add('First')
+    await add('Second')
+    await ok('tasks_add', { tasks: [{ title: 'A task' }] })
+    const { activity } = await log()
+    await testEnv.DB.prepare('UPDATE activity SET actor = ?1 WHERE id = ?2')
+      .bind(actor, activity[2]!.id)
+      .run()
+    const ids = async (input: object) => (await log(input)).activity.map(({ id }) => id)
+    expect(await ids({ by: 'agents' })).toEqual([activity[2]!.id])
+    expect(await ids({ by: 'owner' })).toEqual([activity[0]!.id, activity[1]!.id])
+    expect(await ids({ type: 'task' })).toEqual([activity[0]!.id])
+    expect(await ids({ type: 'note', by: 'owner' })).toEqual([activity[1]!.id])
+    expect(await ids({ limit: 1, before: activity[1]!.id })).toEqual([activity[2]!.id])
   })
 })

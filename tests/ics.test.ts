@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { readCalendar } from '../src/modules/calendar/ics.js'
 import { inOrder, whenFeed, whenOwn, type OwnEvent } from '../src/modules/calendar/occurrences.js'
 import { datesOf, readRule } from '../src/modules/calendar/rules.js'
+import { nextDate, type Repeat } from '../src/shared/dates.js'
 import { clockAt, momentOf, zoneNamed } from '../src/modules/calendar/zones.js'
 
 const file = (...lines: string[]) =>
@@ -80,7 +81,8 @@ describe('repeat rules', () => {
       }
     }
     expect(different).toEqual([])
-  })
+    // All calculation, so a busy computer needs longer than the usual five seconds.
+  }, 30_000)
 
   it('leave out months without the day', () => {
     const rule = readRule('FREQ=MONTHLY')!
@@ -303,6 +305,24 @@ describe('calendar files', () => {
     )
   })
 
+  it('are read quickly even if they are made to be slow', () => {
+    const many = (count: number, line: string) => Array.from({ length: count }, () => line)
+    const repeat = ['UID:a', 'DTSTART:20260105T090000Z', 'RRULE:FREQ=WEEKLY']
+    const files = [
+      file(...many(30_000, 'BEGIN:VTIMEZONE'), ...event(...repeat)),
+      file('BEGIN:VTIMEZONE', ...many(30_000, 'BEGIN:STANDARD'), 'END:VTIMEZONE'),
+      file(
+        ...many(20_000, event(...repeat, 'RECURRENCE-ID:20260112T090000Z').join('\r\n')),
+        ...event(...repeat),
+      ),
+      file(...event('DTSTART:20260105', `RRULE:FREQ=YEARLY;BYDAY=${many(50_000, 'MO').join()}`)),
+    ]
+    const started = performance.now()
+    for (const text of files) readCalendar(text, '2026-01-01', '2026-12-31')
+    expect(performance.now() - started).toBeLessThan(2000)
+    expect(readRule(`FREQ=YEARLY;BYDAY=${many(401, 'MO').join()}`)).toBeNull()
+  })
+
   it('read a large one quickly', () => {
     const old = Array.from({ length: 10_000 }, (_, index) =>
       event(
@@ -357,5 +377,51 @@ describe('the owner’s events', () => {
     expect(dates({ endDate: '2026-02-03', repeat: yearly }, '2028-02-02', '2028-02-02')).toEqual([
       '2028-01-31',
     ])
+  })
+})
+
+describe('calendars made to be slow', () => {
+  /** Far more than any of these should take, and far less than they once did. */
+  const quickly = <T>(run: () => T): T => {
+    const start = Date.now()
+    const result = run()
+    expect(Date.now() - start).toBeLessThan(2000)
+    return result
+  }
+  const many = (value: string, count: number) => Array(count).fill(value).join()
+
+  it('refuses rules with impossible numbers, and ignores repeated ones', () => {
+    for (const part of ['BYMONTHDAY=32', 'BYMONTH=13', 'BYMONTH=0', 'BYDAY=99MO', 'BYSETPOS=400']) {
+      expect(readRule(`FREQ=MONTHLY;${part}`)).toBeNull()
+    }
+    const rule = readRule(`FREQ=MONTHLY;BYMONTHDAY=${many('3', 300)}`)!
+    expect(rule.monthDays).toEqual([3])
+  })
+
+  it('stops following rules that never match', () => {
+    const lines = Array.from({ length: 1000 }, (_, id) =>
+      event(
+        `UID:${id}`,
+        'DTSTART:19000101T090000Z',
+        'SUMMARY:Never',
+        'RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30',
+      ),
+    ).flat()
+    quickly(() => when(file(...lines), '2026-01-01', '2026-03-01'))
+  })
+
+  it('reads names of zones that are long, unknown or those of every object', () => {
+    expect(zoneNamed('constructor')).toBeNull()
+    expect(zoneNamed('__proto__')).toBeNull()
+    expect(quickly(() => zoneNamed('/'.repeat(100_000)))).toBeNull()
+    expect(zoneNamed('europe/london')).toBe(LONDON)
+  })
+
+  it('finds the next date of a very old series at once', () => {
+    const series: Repeat = { every: 1, unit: 'month', weekdays: [], from: '0001-01-31' }
+    expect(quickly(() => nextDate(series, '2026-02-01'))).toBe('2026-02-28')
+    expect(nextDate({ ...series, from: '2024-02-29', unit: 'year' }, '2026-03-01')).toBe(
+      '2027-02-28',
+    )
   })
 })

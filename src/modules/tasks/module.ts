@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { anyRecord, defineModule } from '../../worker/modules.js'
-import { categoryEdit, columnEdit } from './board-commands.js'
+import { examples } from './examples.js'
+import { boardEdit } from './board-commands.js'
 import { tasksAdd, tasksDelete, tasksList, tasksOverview, tasksUpdate } from './commands.js'
 import { categoryType, columnType, taskType } from './records.js'
 
@@ -9,7 +10,7 @@ const category = z
   .string()
   .max(100)
   .default('')
-  .describe('A category id, or empty for all.')
+  .describe('Leave empty for all categories.' + ' For agents: a category id, from tasks_list.')
   .meta({ title: 'Category', optionsFrom: { command: 'tasks_list', list: 'categories' } })
 const column = z
   .string()
@@ -21,8 +22,9 @@ const column = z
 export default defineModule({
   name: 'tasks',
   title: 'Tasks',
+  examples,
   recordTypes: [anyRecord(taskType), anyRecord(columnType), anyRecord(categoryType)],
-  commands: [tasksList, tasksAdd, tasksUpdate, tasksDelete, columnEdit, categoryEdit],
+  commands: [tasksList, tasksAdd, tasksUpdate, tasksDelete, boardEdit],
   widgets: [
     {
       type: 'tasks_due',

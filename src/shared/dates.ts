@@ -30,10 +30,10 @@ export const startOfWeek = (date: string) => addDays(date, -weekdayIndex(toNumbe
 
 function addMonths(date: string, months: number): string {
   const [year, month, day] = date.split('-').map(Number) as [number, number, number]
-  const lastDay = new Date(Date.UTC(year, month - 1 + months + 1, 0)).getUTCDate()
-  return new Date(Date.UTC(year, month - 1 + months, Math.min(day, lastDay)))
-    .toISOString()
-    .slice(0, 10)
+  // Counted from 2000, because years below 100 would be read as 1900 and more.
+  const index = (year - 2000) * 12 + month - 1 + months
+  const lastDay = new Date(Date.UTC(2000, index + 1, 0)).getUTCDate()
+  return new Date(Date.UTC(2000, index, Math.min(day, lastDay))).toISOString().slice(0, 10)
 }
 
 export function isTimeZone(name: string): boolean {
@@ -82,8 +82,12 @@ export function nextDate({ every, unit, weekdays, from }: Repeat, after: string)
     }
   }
   const step = unit === 'year' ? every * 12 : every
-  for (let months = step; ; months += step) {
+  const monthOf = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7))
+  // Close to the answer, because a series can be centuries old.
+  const passed = Math.max(1, Math.floor((monthOf(after) - monthOf(from)) / step))
+  for (let months = passed * step; ; months += step) {
     const date = addMonths(from, months)
-    if (date > after) return date
+    // Years after 9999 are written with a sign, which comes before any digit.
+    if (date > after || date.startsWith('+')) return date
   }
 }

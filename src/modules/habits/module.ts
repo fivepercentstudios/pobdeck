@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { readToday } from '../../worker/commands/settings.js'
-import { anyRecord, defineModule } from '../../worker/modules.js'
+import { anyRecord, defineModule, overflow } from '../../worker/modules.js'
+import { examples } from './examples.js'
 import {
   habitsAdd,
   habitsCheckIn,
@@ -15,12 +16,13 @@ const habit = z
   .string()
   .min(1)
   .max(100)
-  .describe('A habit id from habits_list.')
+  .describe('The habit to show.' + ' For agents: its id, from habits_list.')
   .meta({ title: 'Habit', optionsFrom: { command: 'habits_list', list: 'habits' } })
 
 export default defineModule({
   name: 'habits',
   title: 'Habits',
+  examples,
   recordTypes: [anyRecord(habitType), anyRecord(checkInType)],
   commands: [habitsList, habitsAdd, habitsUpdate, habitsDelete, habitsCheckIn],
   widgets: [
@@ -32,6 +34,7 @@ export default defineModule({
       size: { w: 4, h: 6 },
       settings: z.strictObject({
         hideDone: z.boolean().default(false).meta({ title: 'Hide habits once they are done' }),
+        overflow,
       }),
       label: () => 'Today’s habits',
     },

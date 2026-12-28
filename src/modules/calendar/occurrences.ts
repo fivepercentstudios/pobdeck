@@ -1,7 +1,7 @@
 import { LABEL_COLOURS, type LabelColour } from '../../shared/colours.js'
 import { addDays, nextDate, weekdayOf, type Repeat } from '../../shared/dates.js'
 import type { FeedEvent } from './ics.js'
-import { datesOf } from './rules.js'
+import { datesOf, newBudget } from './rules.js'
 import { clockAt, momentOf } from './zones.js'
 
 /** One time that an event happens, on the owner's clock. */
@@ -34,9 +34,16 @@ export interface OwnEvent {
 export { LABEL_COLOURS }
 
 const MAX_EACH = 400
+/** A day of the owner's own events takes far longer than a step of a rule, and 5,000 can repeat. */
+const PER_DAY = 10
 
 /** When one of the owner's events happens between two dates. */
-export function whenOwn(event: OwnEvent, from: string, to: string): Occurrence[] {
+export function whenOwn(
+  event: OwnEvent,
+  from: string,
+  to: string,
+  budget = newBudget(),
+): Occurrence[] {
   const { title, date, endDate, time, endTime, place, note, repeat, skip } = event
   const days = Math.round((Date.parse(endDate) - Date.parse(date)) / 86_400_000)
   const at = (start: string): Occurrence => ({
@@ -62,15 +69,23 @@ export function whenOwn(event: OwnEvent, from: string, to: string): Occurrence[]
   const early = addDays(from, -days)
   let next =
     date >= early && usual ? date : nextDate(series, early > date ? addDays(early, -1) : date)
-  while (next <= last && found.length < MAX_EACH) {
+  while (next <= last && found.length < MAX_EACH && (budget.left -= PER_DAY) > 0) {
     if (!skip.includes(next)) found.push(at(next))
-    next = nextDate(series, next)
+    const following = nextDate(series, next)
+    if (following <= next) break
+    next = following
   }
   return found
 }
 
 /** When an event from a feed happens between two dates on the owner's clock. */
-export function whenFeed(event: FeedEvent, from: string, to: string, zone: string): Occurrence[] {
+export function whenFeed(
+  event: FeedEvent,
+  from: string,
+  to: string,
+  zone: string,
+  budget = newBudget(),
+): Occurrence[] {
   const { title, place = '', note = '', start, length, rule, except = [], also = [] } = event
   const allDay = start.length === 10
   const clock = allDay ? '' : start.slice(10)
@@ -83,10 +98,12 @@ export function whenFeed(event: FeedEvent, from: string, to: string, zone: strin
     const date = start.slice(0, 10)
     if (date > late || date < early) return []
   }
+  budget.left -= except.length + also.length
+  const left = new Set(except)
   const starts = new Set(also)
   if (rule) {
     let found = 0
-    for (const date of datesOf(rule, start.slice(0, 10), early, late)) {
+    for (const date of datesOf(rule, start.slice(0, 10), early, late, budget)) {
       const one = date + clock
       if (rule.until !== undefined && one > rule.until) break
       starts.add(one)
@@ -95,7 +112,7 @@ export function whenFeed(event: FeedEvent, from: string, to: string, zone: strin
   } else starts.add(start)
 
   return [...starts].flatMap((one) => {
-    if (except.includes(one)) return []
+    if (left.has(one)) return []
     let when: Pick<Occurrence, 'date' | 'endDate' | 'time' | 'endTime'>
     if (allDay) {
       when = { date: one, endDate: addDays(one, length - 1), time: '', endTime: '' }

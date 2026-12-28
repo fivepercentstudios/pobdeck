@@ -39,9 +39,16 @@ export function countIn(schedule: Schedule, counts: Counts, date: string): numbe
  * From the day a habit is established, days with nothing recorded are passed over too.
  *
  * `counts` starts at `from`, a Monday. `reachesStart` means the current streak may be longer.
- * `first` and `last` are the days or weeks at each end of the current streak.
+ * `first` and `last` are the days or weeks at each end of the current streak. With `onlyCurrent`, it
+ * stops when it has that one.
  */
-export function streaks(schedule: Schedule, counts: Counts, today: string, from: string) {
+export function streaks(
+  schedule: Schedule,
+  counts: Counts,
+  today: string,
+  from: string,
+  { onlyCurrent = false } = {},
+) {
   const now = periodOf(schedule, today)
   let current: number | null = null
   let best = 0
@@ -60,6 +67,7 @@ export function streaks(schedule: Schedule, counts: Counts, today: string, from:
       }
     } else if (period !== now && (since === null || period < since)) {
       current ??= run
+      if (onlyCurrent) break
       run = 0
     }
   }

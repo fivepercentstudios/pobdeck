@@ -1,18 +1,22 @@
 import { MAX_OPEN } from './limits.js'
+import { Columns3, Rows3, Settings2 } from 'lucide-react'
 import { useState } from 'react'
+import { BesidePanel } from '../../app/detail-panel.js'
 import { ErrorMessage } from '../../app/action.js'
 import { useDeck } from '../../app/deck.js'
-import { ViewLinks } from '../../app/filter-group.js'
+import { ViewSegments } from '../../app/filter-group.js'
+import { PageHeader } from '../../app/page-header.js'
+import { t, type Message } from '../../app/language.js'
 import { Board } from './board.js'
 import { SetupDialog } from './setup-dialog.js'
-import { AddTask, TaskItems, useTaskEditor } from './task-items.js'
+import { AddTask, TaskRows, useTaskEditor } from './task-items.js'
 import { TaskResult } from './task-result.js'
 import { useTasks, type Task } from './tasks.js'
 
 const DONE_SHOWN = 20
 const VIEWS = [
-  ['', 'List'],
-  ['board', 'Board'],
+  ['', 'List', Rows3],
+  ['board', 'Board', Columns3],
 ] as const
 
 export function TasksScreen({ path }: { path: string }) {
@@ -26,34 +30,44 @@ export function TasksScreen({ path }: { path: string }) {
     limit: DONE_SHOWN,
     ...(category !== null && { category }),
   })
-  const { edit, dialog } = useTaskEditor(open.data)
+  const { edit, dialog, panel, current } = useTaskEditor(open.data, [
+    ...(open.data?.tasks ?? []),
+    ...(done.data?.tasks ?? []),
+  ])
   const error = <ErrorMessage error={open.error ?? done.error} />
   if (!open.data || !done.data) return error
 
-  const { columns, categories } = open.data
+  const { columns, categories, counts } = open.data
   const tasks = open.data.tasks.filter((task) => category === null || task.category === category)
 
   return (
     <>
       {error}
-      <div className="flex flex-wrap items-center gap-2">
-        <ViewLinks
-          label="Task views"
+      <PageHeader
+        title={t('Tasks')}
+        description={[
+          t('{count} open', { count: counts.open }),
+          ...(counts.overdue > 0 ? [t('{count} overdue', { count: counts.overdue })] : []),
+        ].join(' · ')}
+      >
+        <ViewSegments
+          label={t('Task views')}
           current={path === 'board' ? 'board' : ''}
-          views={VIEWS.map(([id, label]) => ({
+          views={VIEWS.map(([id, label, Icon]) => ({
             id,
-            label,
+            label: t(label),
+            icon: <Icon aria-hidden="true" />,
             href: id ? `#/tasks/${id}` : '#/tasks',
           }))}
         />
         {categories.length > 0 && (
           <select
             className="pds-input deck-filter"
-            aria-label="Category"
+            aria-label={t('Category')}
             value={category ?? ''}
             onChange={(event) => setChosen(event.target.value)}
           >
-            <option value="">All categories</option>
+            <option value="">{t('All categories')}</option>
             {categories.map(({ id, name }) => (
               <option key={id} value={id}>
                 {name}
@@ -63,40 +77,68 @@ export function TasksScreen({ path }: { path: string }) {
         )}
         <button
           type="button"
-          className="pds-button pds-button-sm pds-button-outline"
+          className="pds-button pds-icon-button"
+          aria-label={t('Columns and categories')}
+          title={t('Columns and categories')}
           onClick={() => setSettingUp(true)}
         >
-          Columns and categories
+          <Settings2 aria-hidden="true" />
         </button>
-      </div>
-      {path === 'board' ? (
-        <Board
-          columns={columns}
-          categories={categories}
-          tasks={[...tasks, ...done.data.tasks]}
-          category={category}
-          edit={edit}
-        />
-      ) : (
-        <div className="pds-card pds-card-lg grid gap-6">
-          <AddTask label="New task" start={{ category }} />
-          {tasks.length === 0 && <p className="pds-hint">Nothing to do.</p>}
-          {groupByDate(tasks, today).map(([title, group]) => (
-            <section key={title} className="grid gap-3">
-              <h2 className="pds-card-title">{title}</h2>
-              <TaskItems tasks={group} categories={categories} edit={edit} />
-            </section>
-          ))}
-          {done.data.tasks.length > 0 && (
-            <details>
-              <summary className="deck-summary">Recently done</summary>
-              <div className="pt-3">
-                <TaskItems tasks={done.data.tasks} categories={categories} edit={edit} />
+      </PageHeader>
+      <BesidePanel panel={panel}>
+        {path === 'board' ? (
+          <Board
+            columns={columns}
+            categories={categories}
+            tasks={[...tasks, ...done.data.tasks]}
+            category={category}
+            edit={edit}
+          />
+        ) : (
+          <div className="pds-card pds-card-lg deck-task-list">
+            <AddTask label={t('New task')} start={{ category }} categories={categories} />
+            {tasks.length === 0 && <p className="pds-hint">{t('Nothing to do.')}</p>}
+            {tasks.length > 0 && (
+              <div aria-hidden="true" className="deck-task-row deck-task-head pds-hint">
+                <span>{t('Task')}</span>
+                <div className="deck-task-facts">
+                  <span>{t('Due')}</span>
+                  <span>{t('Category')}</span>
+                  <span>{t('Column')}</span>
+                </div>
               </div>
-            </details>
-          )}
-        </div>
-      )}
+            )}
+            {groupByDate(tasks, today).map(([title, group]) => (
+              <section key={title}>
+                <h2 className="pds-label deck-task-group">
+                  {t(title)} <span className="pds-hint">{group.length}</span>
+                </h2>
+                <TaskRows
+                  tasks={group}
+                  columns={columns}
+                  categories={categories}
+                  current={current}
+                  edit={edit}
+                />
+              </section>
+            ))}
+            {done.data.tasks.length > 0 && (
+              <details>
+                <summary className="deck-summary">{t('Recently done')}</summary>
+                <div className="pt-3">
+                  <TaskRows
+                    tasks={done.data.tasks}
+                    columns={columns}
+                    categories={categories}
+                    current={current}
+                    edit={edit}
+                  />
+                </div>
+              </details>
+            )}
+          </div>
+        )}
+      </BesidePanel>
       {settingUp && (
         <SetupDialog
           columns={columns}
@@ -112,9 +154,9 @@ export function TasksScreen({ path }: { path: string }) {
   )
 }
 
-function groupByDate(tasks: Task[], today: string): [string, Task[]][] {
+function groupByDate(tasks: Task[], today: string): [Message, Task[]][] {
   const dated = tasks.filter(({ due }) => due !== null).sort((a, b) => a.due!.localeCompare(b.due!))
-  const groups: [string, Task[]][] = [
+  const groups: [Message, Task[]][] = [
     ['Overdue', dated.filter(({ due }) => due! < today)],
     ['Today', dated.filter(({ due }) => due === today)],
     ['Coming up', dated.filter(({ due }) => due! > today)],

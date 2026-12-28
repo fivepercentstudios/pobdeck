@@ -6,10 +6,16 @@ export interface ZipEntry {
 
 /** A small file can hold a huge one, so each stops at this many bytes. */
 const MAX_FILE = 100 * 1024 * 1024
+/** And so does everything read from one ZIP, with those inside it. */
+const MAX_ALL = 1024 * 1024 * 1024
+export interface UnzipBudget {
+  bytes: number
+}
+export const newUnzipBudget = (): UnzipBudget => ({ bytes: MAX_ALL })
 const NOT_ZIP = 'This is not a ZIP that can be read.'
 
 /** Lists the files in a ZIP. Each is only unpacked when it is read. */
-export function unzip(bytes: Uint8Array<ArrayBuffer>): ZipEntry[] {
+export function unzip(bytes: Uint8Array<ArrayBuffer>, budget = newUnzipBudget()): ZipEntry[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   // The index is at the end, before a comment of up to 64 KB.
   let end = bytes.length - 22
@@ -20,12 +26,20 @@ export function unzip(bytes: Uint8Array<ArrayBuffer>): ZipEntry[] {
   let at = view.getUint32(end + 16, true)
   if (count === 0xffff || at === 0xffffffff) throw new Error('This ZIP is too large to read.')
 
+  const spend = (size: number) => {
+    budget.bytes -= size
+    if (budget.bytes < 0) throw new Error('This ZIP is too large to read.')
+  }
   const entries: ZipEntry[] = []
+  let total = 0
   for (let index = 0; index < count; index++) {
     if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) throw new Error(NOT_ZIP)
     const flags = view.getUint16(at + 8, true)
     const method = view.getUint16(at + 10, true)
     const packed = view.getUint32(at + 20, true)
+    total += packed
+    // Two of its files are the same part of it, which only happens in one made to be huge.
+    if (total > bytes.length) throw new Error(NOT_ZIP)
     const nameLength = view.getUint16(at + 28, true)
     const start = view.getUint32(at + 42, true)
     const name = new TextDecoder()
@@ -36,13 +50,14 @@ export function unzip(bytes: Uint8Array<ArrayBuffer>): ZipEntry[] {
     entries.push({
       name,
       async read() {
-        if (flags & 1) throw new Error(`${name} has a password, so it cannot be read.`)
+        if (flags & 1) throw new Error('This ZIP has a password, so it cannot be read.')
         if (start + 30 > bytes.length) throw new Error(NOT_ZIP)
         const from =
           start + 30 + view.getUint16(start + 26, true) + view.getUint16(start + 28, true)
         const content = bytes.slice(from, from + packed)
+        if (method === 0) spend(content.length)
         if (method === 0) return content
-        if (method === 8) return inflate(content, name)
+        if (method === 8) return inflate(content, name, spend)
         throw new Error(`${name} is packed in a way that cannot be read.`)
       },
     })
@@ -50,7 +65,11 @@ export function unzip(bytes: Uint8Array<ArrayBuffer>): ZipEntry[] {
   return entries
 }
 
-async function inflate(content: Uint8Array<ArrayBuffer>, name: string) {
+async function inflate(
+  content: Uint8Array<ArrayBuffer>,
+  name: string,
+  spend: (size: number) => void,
+) {
   const stream = new Blob([content]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
   const reader = stream.getReader()
   const parts: Uint8Array[] = []
@@ -59,9 +78,12 @@ async function inflate(content: Uint8Array<ArrayBuffer>, name: string) {
     const { done, value } = await reader.read()
     if (done) break
     size += value.length
-    if (size > MAX_FILE) {
+    try {
+      if (size > MAX_FILE) throw new Error(`${name} is too large.`)
+      spend(value.length)
+    } catch (error) {
       await reader.cancel()
-      throw new Error(`${name} is too large.`)
+      throw error
     }
     parts.push(value)
   }

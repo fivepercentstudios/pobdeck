@@ -51,6 +51,7 @@ export const HABIT_ROOM = {
 
 export const habitType: RecordType<HabitData> = {
   name: 'habit',
+  commentable: true,
   table: 'habits',
   schema: habitData,
   title: ({ name }) => name,
@@ -74,7 +75,7 @@ export const checkInType: RecordType<CheckInData> = {
   schema: checkInData,
   title: ({ name, date, count }) => `${name}, ${date}: ${count}`,
   notSearched: ['$'],
-  belongsTo: { type: 'habit', id: `data ->> 'habit'`, of: ({ habit }) => habit },
+  belongsTo: { types: ['habit'], id: () => `data ->> 'habit'`, of: ({ habit }) => habit },
   async checkRestore(db, back) {
     const habits = [...new Set(back.map(({ data }) => data.habit))]
     if ((await findRecords(db, habitType, habits)).some(({ deletedAt }) => deletedAt !== null)) {
@@ -90,6 +91,9 @@ export const readHabits = async (db: D1Database) =>
   (await listRecords(db, habitType, 'live', MAX_HABITS))
     .reverse()
     .sort((a, b) => a.data.order - b.data.order)
+
+/** A check-in can have any date, so this limits how far back a streak is followed. */
+export const MAX_STREAK_DAYS = 3660
 
 async function readCounts(
   db: D1Database,
@@ -151,8 +155,10 @@ export async function readHistory(
   return measured.map(({ habit, counts, isKept, current, best }) => {
     const all = older.get(habit.id)
     if (!all?.size) return { habit, counts, isKept, streak: current, bestStreak: best }
-    const first = startOfWeek([...all.keys()].sort()[0]!)
-    const streak = streaks(habit.data, all, today, first).current
+    const oldest = [...all].flatMap(([date, count]) => (count > 0 ? date : [])).sort()[0] ?? today
+    const limit = addDays(today, -MAX_STREAK_DAYS)
+    const first = startOfWeek(oldest > limit ? oldest : limit)
+    const streak = streaks(habit.data, all, today, first, { onlyCurrent: true }).current
     return { habit, counts, isKept, streak, bestStreak: Math.max(best, streak) }
   })
 }

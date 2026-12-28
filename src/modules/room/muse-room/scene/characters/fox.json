@@ -1,0 +1,478 @@
+{
+  "format": "botdeck-character/1",
+  "name": "Fox",
+  "joints": {
+    "neck": 0.79,
+    "shoulder": [0.19, 0.69],
+    "hip": [0.095, 0.3],
+    "arms": 21
+  },
+  "materials": {
+    "fur": {
+      "finish": "fur",
+      "colour": "#de7a39",
+      "length": 0.015
+    },
+    "under": {
+      "finish": "plush",
+      "colour": "#de7a39",
+      "length": 0.004
+    },
+    "muzzle": {
+      "finish": "plush",
+      "colour": "#fbf3e6",
+      "length": 0.01
+    },
+    "dark": {
+      "finish": "plush",
+      "colour": "#4a3027",
+      "length": 0.006
+    },
+    "nose": {
+      "finish": "shiny",
+      "colour": "#2b1b14"
+    },
+    "frames": {
+      "finish": "shiny",
+      "colour": "#307a6b"
+    },
+    "scarf": {
+      "finish": "cloth",
+      "colour": "#307a6b"
+    },
+    "white": {
+      "finish": "cloth",
+      "colour": "#f4f0e8"
+    },
+    "coat": {
+      "finish": "cloth",
+      "colour": "#f2c230"
+    },
+    "coat trim": {
+      "finish": "cloth",
+      "colour": "#c8901a"
+    },
+    "pocket": {
+      "finish": "cloth",
+      "colour": "#e9b626"
+    },
+    "button": {
+      "finish": "smooth",
+      "colour": "#5a3a22"
+    },
+    "denim": {
+      "finish": "cloth",
+      "colour": "#3b5a8b"
+    },
+    "boot": {
+      "finish": "shiny",
+      "colour": "#c83730"
+    }
+  },
+  "parts": [
+    {
+      "name": "body",
+      "on": "body",
+      "shape": "turned",
+      "material": "under",
+      "deep": 0.85,
+      "outline": [
+        [0, 0.24],
+        [0.15, 0.25],
+        [0.215, 0.3],
+        [0.215, 0.4],
+        [0.205, 0.52],
+        [0.18, 0.65],
+        [0.14, 0.74],
+        [0.11, 0.8],
+        [0, 0.84]
+      ]
+    },
+    {
+      "name": "head",
+      "on": "head",
+      "shape": "ball",
+      "material": "fur",
+      "at": [0, 1.017, 0],
+      "size": [0.28, 0.233, 0.25],
+      "chubby": 0.05,
+      "marks": [
+        {
+          "colour": "#fbf3e6",
+          "at": [0.17, 0.9, 0.18],
+          "size": [0.16, 0.115, 0.16]
+        },
+        {
+          "colour": "#fbf3e6",
+          "at": [-0.17, 0.9, 0.18],
+          "size": [0.16, 0.115, 0.16]
+        },
+        {
+          "colour": "#fbf3e6",
+          "at": [0, 0.83, 0.2],
+          "size": [0.2, 0.115, 0.2]
+        }
+      ]
+    },
+    {
+      "name": "sleeve",
+      "on": "rightArm",
+      "mirror": true,
+      "shape": "turned",
+      "material": "coat",
+      "outline": [
+        [0.072, 0.405],
+        [0.07, 0.5],
+        [0.068, 0.6],
+        [0.062, 0.67],
+        [0.04, 0.71],
+        [0, 0.72]
+      ]
+    },
+    {
+      "name": "hand",
+      "on": "rightArm",
+      "mirror": true,
+      "shape": "ball",
+      "material": "dark",
+      "at": [0.19, 0.375, 0],
+      "size": [0.056, 0.056, 0.056]
+    },
+    {
+      "name": "sleeve cuff",
+      "on": "rightArm",
+      "mirror": true,
+      "shape": "turned",
+      "material": "coat trim",
+      "corners": true,
+      "outline": [
+        [0.066, 0.405],
+        [0.08, 0.403],
+        [0.081, 0.438],
+        [0.068, 0.44]
+      ]
+    },
+    {
+      "name": "leg",
+      "on": "rightLeg",
+      "mirror": true,
+      "shape": "turned",
+      "material": "denim",
+      "outline": [
+        [0.066, 0.14],
+        [0.067, 0.22],
+        [0.068, 0.3],
+        [0.05, 0.345],
+        [0, 0.36]
+      ]
+    },
+    {
+      "name": "boot",
+      "on": "rightLeg",
+      "mirror": true,
+      "shape": "turned",
+      "material": "boot",
+      "toes": 0.42,
+      "outline": [
+        [0, 0],
+        [0.07, 0.002],
+        [0.09, 0.03],
+        [0.086, 0.08],
+        [0.079, 0.13],
+        [0.078, 0.165],
+        [0, 0.172]
+      ]
+    },
+    {
+      "name": "boot top",
+      "on": "rightLeg",
+      "mirror": true,
+      "shape": "turned",
+      "material": "white",
+      "corners": true,
+      "outline": [
+        [0.072, 0.152],
+        [0.083, 0.15],
+        [0.084, 0.18],
+        [0.07, 0.183]
+      ]
+    },
+    {
+      "name": "muzzle",
+      "on": "head",
+      "shape": "ball",
+      "material": "muzzle",
+      "at": [0, 0.912, 0.215],
+      "size": [0.1, 0.07, 0.11]
+    },
+    {
+      "name": "nose",
+      "on": "head",
+      "shape": "ball",
+      "material": "nose",
+      "snap": "muzzle",
+      "at": [0, 0.938, 0.014],
+      "size": [0.028, 0.02, 0.018]
+    },
+    {
+      "name": "ear",
+      "on": "head",
+      "mirror": true,
+      "shape": "turned",
+      "material": "fur",
+      "at": [0.14, 1.205, 0],
+      "turn": [-18, 0, -34],
+      "deep": 0.55,
+      "outline": [
+        [0, -0.035],
+        [0.08, 0],
+        [0.062, 0.07],
+        [0.033, 0.145],
+        [0, 0.22]
+      ]
+    },
+    {
+      "name": "ear lining",
+      "on": "head",
+      "mirror": true,
+      "shape": "turned",
+      "material": "dark",
+      "at": [0.148, 1.212, 0.042],
+      "turn": [-18, 0, -34],
+      "deep": 0.25,
+      "outline": [
+        [0, 0.005],
+        [0.046, 0.028],
+        [0.033, 0.075],
+        [0.017, 0.128],
+        [0, 0.17]
+      ]
+    },
+    {
+      "name": "glasses ring",
+      "on": "head",
+      "mirror": true,
+      "shape": "tube",
+      "material": "frames",
+      "width": 0.0068,
+      "closed": true,
+      "snap": "head",
+      "points": [
+        [0.113, 1.071, 0.032],
+        [0.158, 1.053, 0.032],
+        [0.176, 1.008, 0.032],
+        [0.158, 0.963, 0.032],
+        [0.113, 0.945, 0.032],
+        [0.068, 0.963, 0.032],
+        [0.05, 1.008, 0.032],
+        [0.068, 1.053, 0.032]
+      ]
+    },
+    {
+      "name": "glasses bridge",
+      "on": "head",
+      "shape": "tube",
+      "material": "frames",
+      "width": 0.0062,
+      "snap": "head",
+      "points": [
+        [-0.054, 1.018, 0.032],
+        [-0.025, 1.028, 0.034],
+        [0, 1.031, 0.034],
+        [0.025, 1.028, 0.034],
+        [0.054, 1.018, 0.032]
+      ]
+    },
+    {
+      "name": "glasses arm",
+      "on": "head",
+      "mirror": true,
+      "shape": "tube",
+      "material": "frames",
+      "width": 0.0055,
+      "points": [
+        [0.185, 1.012, 0.228],
+        [0.248, 1.016, 0.17],
+        [0.288, 1.018, 0.085],
+        [0.294, 1.018, 0]
+      ]
+    },
+    {
+      "name": "coat",
+      "on": "body",
+      "shape": "wrap",
+      "material": "coat",
+      "over": "body",
+      "from": 0.25,
+      "to": 0.79,
+      "loose": 0.03,
+      "flare": 0.035,
+      "edge": {
+        "material": "coat trim",
+        "width": 0.012
+      }
+    },
+    {
+      "name": "coat front",
+      "on": "body",
+      "shape": "tube",
+      "material": "coat trim",
+      "width": 0.005,
+      "snap": "coat",
+      "points": [
+        [0, 0.73, 0.002],
+        [0, 0.62, 0.002],
+        [0, 0.5, 0.002],
+        [0, 0.38, 0.002],
+        [0, 0.26, 0.002]
+      ]
+    },
+    {
+      "name": "button 1",
+      "on": "body",
+      "shape": "ball",
+      "material": "button",
+      "snap": "coat",
+      "at": [0.028, 0.667, 0.004],
+      "size": [0.02, 0.02, 0.007]
+    },
+    {
+      "name": "button 2",
+      "on": "body",
+      "shape": "ball",
+      "material": "button",
+      "snap": "coat",
+      "at": [0.028, 0.542, 0.004],
+      "size": [0.02, 0.02, 0.007]
+    },
+    {
+      "name": "button 3",
+      "on": "body",
+      "shape": "ball",
+      "material": "button",
+      "snap": "coat",
+      "at": [0.028, 0.417, 0.004],
+      "size": [0.02, 0.02, 0.007]
+    },
+    {
+      "name": "pocket",
+      "on": "body",
+      "mirror": true,
+      "shape": "puff",
+      "material": "pocket",
+      "snap": "coat",
+      "at": [0.145, 0.405, 0.006],
+      "size": 0.063,
+      "thick": 0.008,
+      "outline": [
+        [-1, 0.75],
+        [-0.75, 1],
+        [0.75, 1],
+        [1, 0.75],
+        [1, -0.75],
+        [0.75, -1],
+        [-0.75, -1],
+        [-1, -0.75]
+      ],
+      "edge": {
+        "material": "coat trim",
+        "width": 0.007
+      }
+    },
+    {
+      "name": "scarf",
+      "on": "body",
+      "shape": "collar",
+      "material": "scarf",
+      "over": "coat",
+      "top": 0.815,
+      "width": 0.06,
+      "gap": 0,
+      "loose": 0.02
+    },
+    {
+      "name": "scarf end",
+      "on": "body",
+      "shape": "puff",
+      "material": "scarf",
+      "snap": "coat",
+      "at": [0.135, 0.645, 0.022],
+      "turn": [0, 0, 4],
+      "size": 0.108,
+      "thick": 0.012,
+      "outline": [
+        [-0.42, 1],
+        [0.36, 1],
+        [0.45, -1],
+        [-0.36, -1]
+      ]
+    },
+    {
+      "name": "scarf stripe 1",
+      "on": "body",
+      "shape": "tube",
+      "material": "white",
+      "width": 0.0055,
+      "snap": "scarf end",
+      "points": [
+        [0.101, 0.66, 0.003],
+        [0.137, 0.664, 0.003],
+        [0.173, 0.668, 0.003]
+      ]
+    },
+    {
+      "name": "scarf stripe 2",
+      "on": "body",
+      "shape": "tube",
+      "material": "white",
+      "width": 0.0055,
+      "snap": "scarf end",
+      "points": [
+        [0.104, 0.61, 0.003],
+        [0.14, 0.614, 0.003],
+        [0.176, 0.618, 0.003]
+      ]
+    },
+    {
+      "name": "tail",
+      "on": "body",
+      "shape": "sweep",
+      "material": "fur",
+      "points": [
+        [0.04, 0.4, -0.17, 0.045],
+        [0.18, 0.38, -0.26, 0.07],
+        [0.32, 0.41, -0.31, 0.09],
+        [0.42, 0.5, -0.34, 0.09],
+        [0.45, 0.6, -0.348, 0.068],
+        [0.455, 0.68, -0.352, 0.038],
+        [0.45, 0.74, -0.355, 0.004]
+      ],
+      "marks": [
+        {
+          "colour": "#fbf3e6",
+          "at": [0.45, 0.73, -0.355],
+          "size": [0.13, 0.15, 0.13]
+        }
+      ]
+    }
+  ],
+  "face": {
+    "on": "head",
+    "muzzle": "muzzle",
+    "eyes": {
+      "at": [0.113, 1.008],
+      "size": 0.025,
+      "colour": "#15100e"
+    },
+    "mouth": {
+      "style": "animal",
+      "at": [0, 0.892],
+      "width": 0.044,
+      "line": 0.0034
+    }
+  },
+  "laptop": {
+    "colour": "#307a6b",
+    "trim": "#f4f0e8"
+  }
+}

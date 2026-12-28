@@ -1,7 +1,10 @@
+import { t } from '../../app/language.js'
 import { useState } from 'react'
 import { ErrorMessage } from '../../app/action.js'
 import { ViewLinks } from '../../app/filter-group.js'
+import { BesidePanel } from '../../app/detail-panel.js'
 import { Empty } from '../../app/empty.js'
+import { PageHeader } from '../../app/page-header.js'
 import { Heading } from '../../app/icons.js'
 import { OPEN_STATUSES } from '../../shared/tracker.js'
 import { groupItems, ItemList, useItemDialog } from './item-list.js'
@@ -21,7 +24,7 @@ export function TrackerScreen({ path }: { path: string }) {
   const open = useTracker({ limit: MAX_OPEN })
   const done = useTracker({ status: 'done', limit: DONE_SHOWN })
   const items = open.data?.items ?? []
-  const dialog = useItemDialog([...items, ...(done.data?.items ?? [])])
+  const dialog = useItemDialog([...items, ...(done.data?.items ?? [])], true)
   const error = <ErrorMessage error={open.error ?? done.error} />
   if (!open.data || !done.data) return error
 
@@ -33,15 +36,15 @@ export function TrackerScreen({ path }: { path: string }) {
   return (
     <>
       {error}
-      <div className="flex flex-wrap items-center gap-2">
+      <PageHeader title={t('Tracker')}>
         <ViewLinks
-          label="Statuses"
+          label={t('Statuses')}
           current={status ?? ''}
           views={[
-            { id: '', label: 'All', href: '#/tracker', count: items.length },
+            { id: '', label: t('All'), href: '#/tracker', count: items.length },
             ...OPEN_STATUSES.map((name) => ({
               id: name,
-              label: STATUS_NAMES[name],
+              label: t(STATUS_NAMES[name]),
               href: `#/tracker/${name}`,
               count: counts[name],
             })),
@@ -50,8 +53,8 @@ export function TrackerScreen({ path }: { path: string }) {
         <input
           type="search"
           className="pds-input deck-filter"
-          aria-label="Search tracked items"
-          placeholder="Search"
+          aria-label={t('Search tracked items')}
+          placeholder={t('Search')}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -60,32 +63,34 @@ export function TrackerScreen({ path }: { path: string }) {
           className="pds-button pds-button-primary"
           onClick={() => dialog.open('new')}
         >
-          Track something
+          {t('Track something')}
         </button>
-      </div>
-      {shown.length === 0 && (
-        <Empty title={items.length === 0 ? 'Nothing is being tracked' : 'Nothing matches'}>
-          {items.length === 0 && 'Ask an agent to keep an eye on something for you.'}
-        </Empty>
-      )}
-      <div className="deck-groups">
-        {groupItems(shown).map(([group, members]) => (
-          <section key={group} className="pds-card pds-card-lg grid gap-4">
-            <Heading {...groupLook(group)} count={members.length}>
-              {group}
-            </Heading>
-            <ItemList items={members} open={dialog.open} />
-          </section>
-        ))}
-      </div>
-      {!status && words.length === 0 && done.data.items.length > 0 && (
-        <details className="pds-card pds-card-lg">
-          <summary className="deck-summary">Recently done</summary>
-          <div className="pt-3">
-            <ItemList items={done.data.items} open={dialog.open} />
-          </div>
-        </details>
-      )}
+      </PageHeader>
+      <BesidePanel panel={dialog.panel}>
+        {shown.length === 0 && (
+          <Empty title={t(items.length === 0 ? 'Nothing is being tracked' : 'Nothing matches')}>
+            {items.length === 0 && t('Ask an agent to keep an eye on something for you.')}
+          </Empty>
+        )}
+        <div className="deck-groups">
+          {groupItems(shown).map(([group, members]) => (
+            <section key={group} className="pds-card pds-card-lg grid gap-4">
+              <Heading {...groupLook(group)} count={members.length}>
+                {group}
+              </Heading>
+              <ItemList items={members} current={dialog.current} open={dialog.open} />
+            </section>
+          ))}
+        </div>
+        {!status && words.length === 0 && done.data.items.length > 0 && (
+          <details className="pds-card pds-card-lg">
+            <summary className="deck-summary">{t('Recently done')}</summary>
+            <div className="pt-3">
+              <ItemList items={done.data.items} current={dialog.current} open={dialog.open} />
+            </div>
+          </details>
+        )}
+      </BesidePanel>
       {dialog.dialog}
     </>
   )

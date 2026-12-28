@@ -69,6 +69,11 @@ export function zip(files: ZipFile[], date: Date): Uint8Array<ArrayBuffer>[] {
     )
     offset += header.length + path.length + bytes.length
   }
+  if (files.length > 0xffff || offset > 0xffffffff) {
+    throw new Error(
+      'This is too much for one ZIP, so nothing was saved. Delete some pictures first.',
+    )
+  }
   const size = index.reduce((total, part) => total + part.length, 0)
   const count = files.length
   const end = numbers(

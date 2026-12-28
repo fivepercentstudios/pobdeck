@@ -1,4 +1,6 @@
+import { counted } from '../../worker/commands/text.js'
 import { z } from 'zod'
+import { hasHidden } from '../../shared/hidden-text.js'
 import { MARKDOWN } from '../../shared/markdown.js'
 import { OPEN_STATUSES, STATUSES } from '../../shared/tracker.js'
 import { defineRead, defineWrite } from '../../worker/commands/define.js'
@@ -34,6 +36,7 @@ type ItemData = z.infer<typeof itemData>
 
 export const itemType: RecordType<ItemData> = {
   name: 'tracked item',
+  commentable: true,
   table: 'tracked_items',
   schema: itemData,
   title: ({ title }) => title,
@@ -158,8 +161,9 @@ const fields = {
     .string()
     .trim()
     .max(1000)
+    .refine((text) => !hasHidden(text), 'Leave out characters that cannot be seen.')
     .describe(
-      'A message the owner can send you to move it on, by email or by copying it, or empty.',
+      'A message the owner can send you to move it on, as a comment, by email or by copying it, or empty. Change or empty it once you have dealt with it.',
     ),
 }
 const EMPTY = {
@@ -220,8 +224,9 @@ export const trackerSave = defineWrite({
           throw new CommandError(
             'conflict',
             twin.id
-              ? `“${title}” is already tracked, so nothing was saved. To update it, pass id ${twin.id} and version ${twin.version}.`
-              : `“${title}” is in this change twice, so nothing was saved.`,
+              ? '“{title}” is already tracked, so nothing was saved. To update it, pass id {id} and version {version}.'
+              : '“{title}” is in this change twice, so nothing was saved.',
+            { title, id: twin.id, version: twin.version },
           )
         }
         titles.push({ id: '', version: 0, title })
@@ -245,9 +250,12 @@ export const trackerSave = defineWrite({
     if (open.length + added + opened > MAX_OPEN) {
       throw new CommandError('conflict', FULL)
     }
-    const verb = added === items.length ? 'Added' : 'Updated'
+    const count = items.length
     return {
-      summary: `${verb} ${items.length === 1 ? 'a tracked item' : `${items.length} tracked items`}`,
+      summary:
+        added === count
+          ? counted(count, 'Added a tracked item', 'Added {count} tracked items')
+          : counted(count, 'Updated a tracked item', 'Updated {count} tracked items'),
       result: { items: saved.map(toItem) },
     }
   },

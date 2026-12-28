@@ -103,6 +103,12 @@ export const imageEdit = defineWrite({
       }
       if (!files) throw noFileStorage()
       await checkRoom(db, IMAGE, ROOM)
+      if ((await countRecords(db, IMAGE, 'trash')) >= MAX_IMAGES) {
+        throw new CommandError(
+          'conflict',
+          'There are too many images in the trash, which keeps their files. Ask the owner to delete them for good.',
+        )
+      }
       const bytes = data === undefined ? await fetchImage(url!) : decodeImage(data)
       const type = imageType(bytes)
       const image = draft.create(IMAGE, { name, alt: alt ?? '', type, bytes: bytes.byteLength })

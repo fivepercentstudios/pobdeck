@@ -1,3 +1,4 @@
+import { t } from '../../app/language.js'
 import { useEffect, useSyncExternalStore } from 'react'
 import { ErrorMessage } from '../../app/action.js'
 import type { Widget } from '../../app/api.js'
@@ -19,7 +20,7 @@ const subscribe = (notify: () => void) => {
   return () => void listeners.delete(notify)
 }
 
-export function setFilter(dashboard: string, filter: Filter) {
+function setFilter(dashboard: string, filter: Filter) {
   chosen.set(dashboard, filter)
   changed()
 }
@@ -45,14 +46,14 @@ export function FilterWidget({ widget: { dashboard } }: { widget: Widget }) {
   const total = OPEN_STATUSES.reduce((sum, status) => sum + counts[status], 0)
   return (
     <FilterGroup
-      label="Show tracked items"
+      label={t('Show tracked items')}
       value={filter}
       onValueChange={(value) => setFilter(dashboard, value)}
       options={[
-        { value: 'all', label: 'All', count: total },
+        { value: 'all', label: t('All'), count: total },
         ...OPEN_STATUSES.map((status) => ({
           value: status,
-          label: STATUS_NAMES[status],
+          label: t(STATUS_NAMES[status]),
           count: counts[status],
         })),
       ]}

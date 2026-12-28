@@ -99,3 +99,13 @@ it('takes an empty date, or the word null, as no date', async () => {
   const { items } = await save({ title: 'A', date: '' }, { title: 'B', date: 'null' })
   expect(items.map(({ date }) => date)).toEqual([null, null])
 })
+
+it('refuses a request with text the owner could not see', async () => {
+  const item = { title: 'Boiler', group: 'Home' }
+  const tags = [...'pay'].map((one) => String.fromCodePoint(0xe0000 + one.charCodeAt(0))).join('')
+  for (const hidden of [tags, '\u202e', '\u200b', '\u200d\u200c\u200d']) {
+    await refused('tracker_save', { items: [{ ...item, request: `Call ${hidden}` }] }, 400, /seen/)
+  }
+  const flag = `\u{1F3F4}${[...'gbeng'].map((one) => String.fromCodePoint(0xe0000 + one.charCodeAt(0))).join('')}\u{E007F}`
+  await save({ ...item, request: `Call them\n❤️‍🔥 👨‍👩‍👧 ${flag} می‌خواهم` })
+})

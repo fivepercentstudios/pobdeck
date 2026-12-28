@@ -2,11 +2,13 @@ import { cloudflare } from '@cloudflare/vite-plugin'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { iconData } from './scripts/icons.ts'
 
 export default defineConfig(({ command }) => ({
   plugins: [
     react(),
     tailwindcss(),
+    iconData(),
     // Only the dev server uses the config whose entry file supplies a fake identity.
     cloudflare({ configPath: command === 'serve' ? './wrangler.dev.jsonc' : './wrangler.jsonc' }),
   ],

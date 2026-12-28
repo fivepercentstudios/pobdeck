@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { anyRecord, defineModule } from '../../worker/modules.js'
+import { examples } from './examples.js'
 import { cutShort, noteCommands, readNotes } from './commands.js'
 import { NOTE, ORDER } from './records.js'
 import { readTags, TAG } from './tags.js'
@@ -9,6 +10,7 @@ const count = z.number().int().min(1).max(50).default(5).meta({ title: 'How many
 export default defineModule({
   name: 'notes',
   title: 'Notes',
+  examples,
   recordTypes: [anyRecord(NOTE), anyRecord(TAG), anyRecord(ORDER)],
   commands: noteCommands,
   widgets: [
@@ -41,7 +43,9 @@ export default defineModule({
           .string()
           .max(100)
           .default('')
-          .describe('A tag id from notes_list with outline, or empty for all.')
+          .describe(
+            'Leave empty for all notes.' + ' For agents: a tag id, from notes_list with outline.',
+          )
           .meta({ title: 'Tag', editor: 'note_tag' }),
       }),
     },
